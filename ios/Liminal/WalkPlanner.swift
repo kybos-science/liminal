@@ -2,13 +2,15 @@ import Foundation
 import MapKit
 
 struct WalkPlan {
-    let name: String
+    var coordinates: String {
+        String(format: "%.5f, %.5f", locale: Locale(identifier: "en_US_POSIX"),
+               destination.latitude, destination.longitude)
+    }
     let destination: CLLocationCoordinate2D
     let spot: Spot
     let outbound: MKRoute
     let inbound: MKRoute
     let totalMinutes: Int
-    let offset: Double
     var walkingMinutes: Int { Int(ceil((outbound.expectedTravelTime + inbound.expectedTravelTime) / 60)) }
     var distance: Double { outbound.distance + inbound.distance }
 }
@@ -16,8 +18,7 @@ struct WalkPlan {
 enum WalkPlanner {
     enum Failure: String, LocalizedError {
         case budget = "Choose a budget from 10 to 180 minutes."
-        case empty = "No nearby sights found. Try a longer walk."
-        case noRoute = "No round trip fit among the places checked. Try more time or another draw."
+        case noRoute = "No walking route fit the coordinates checked. Try more time or another draw."
         case busy = "Apple Maps is busy. Wait a minute before trying again."
         case network = "Couldn’t reach Apple Maps. Check your connection and try again."
         var errorDescription: String? { rawValue }
@@ -38,7 +39,7 @@ enum WalkPlanner {
         return Int(ceil(seconds / 60))
     }
 
-    // Rank the original sample before matching it to nearby real places. Preserve
+    // Rank the original sample without looking up named places. Preserve
     // the same cyclic tie break as Field.spot, including Power's Attractor tie.
     static func ranked(_ field: Field, _ selection: Selection) -> [Spot] {
         if selection == .single { return Array(field.points.prefix(128)) }
@@ -63,38 +64,25 @@ enum WalkPlanner {
         }
     }
 
-    struct Place {
-        let name: String
-        let coordinate: CLLocationCoordinate2D
-    }
-
-    struct Candidate {
-        let place: Place
-        let spot: Spot
-        let offset: Double
-    }
-
     static func metres(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
         CLLocation(latitude: a.latitude, longitude: a.longitude)
             .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
     }
 
-    static func candidates(places: [Place], spots: [Spot], origin: CLLocationCoordinate2D,
-                           radius: Double) -> [Candidate] {
-        var pool = places.filter {
-            guard CLLocationCoordinate2DIsValid($0.coordinate) else { return false }
-            let distance = metres(origin, $0.coordinate)
-            return distance >= min(180, 0.22 * radius) && distance <= radius
-        }
-        var result: [Candidate] = []
+    // Directions may reject a pin, but must never choose a substitute for it.
+    static func candidates(spots: [Spot], origin: CLLocationCoordinate2D, radius: Double) -> [Spot] {
+        guard radius.isFinite, radius > 0, CLLocationCoordinate2DIsValid(origin) else { return [] }
+        var result: [Spot] = []
+        var pins: [CLLocationCoordinate2D] = []
         for spot in spots {
+            guard (0...1).contains(spot.fraction), spot.angle.isFinite,
+                  spot.fraction * radius >= min(180, 0.22 * radius) else { continue }
             let pin = spot.destination(from: origin, meters: radius)
-            let nearest = pool.map { Candidate(place: $0, spot: spot, offset: metres(pin, $0.coordinate)) }
-                .min { $0.offset < $1.offset }
-            guard let nearest, nearest.offset <= min(450, radius * 0.28) else { continue }
-            result.append(nearest)
-            pool.removeAll { metres($0.coordinate, nearest.place.coordinate) < 40 }
-            if result.count == 5 || pool.isEmpty { break }
+            guard CLLocationCoordinate2DIsValid(pin),
+                  !pins.contains(where: { metres($0, pin) < 40 }) else { continue }
+            pins.append(pin)
+            result.append(spot)
+            if result.count == 5 { break }
         }
         return result
     }
@@ -102,7 +90,7 @@ enum WalkPlanner {
     // Reject routes that silently snap to a distant road, including at the origin.
     static func endpointsMatch(start: CLLocationCoordinate2D, end: CLLocationCoordinate2D,
                                from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> Bool {
-        let tolerance = min(75, metres(from, to) * 0.2)
+        let tolerance = min(30, metres(from, to) * 0.2)
         return metres(start, from) <= tolerance && metres(end, to) <= tolerance
     }
 
@@ -133,67 +121,24 @@ enum WalkPlanner {
                                 minutes: Int, progress: (String) -> Void = { _ in }) async throws -> WalkPlan {
         guard (10...180).contains(minutes) else { throw Failure.budget }
         let range = radius(minutes: minutes)
-        var categories: [MKPointOfInterestCategory] = [.park, .nationalPark, .beach, .marina, .museum, .library, .theater]
-        if #available(iOS 18, macOS 15, *) {
-            categories += [.castle, .landmark, .nationalMonument, .fortress]
-        }
-        if #available(iOS 27, macOS 27, *) {
-            categories += [.scenicView, .picnicArea]
-        }
-        let spots = ranked(field, selection)
-        let filter = MKPointOfInterestFilter(including: categories)
-        func search(_ center: CLLocationCoordinate2D, within metres: Double) async throws -> [Place] {
-            let request = MKLocalPointsOfInterestRequest(center: center, radius: metres)
-            request.pointOfInterestFilter = filter
-            do {
-                let response = try await MKLocalSearch(request: request).start()
-                return response.mapItems.compactMap { item in
-                    guard let name = item.name, !name.isEmpty else { return nil }
-                    return Place(name: name, coordinate: item.placemark.coordinate)
-                }
-            } catch let error as MKError where error.code == .placemarkNotFound {
-                return []
-            }
-        }
-        var best: WalkPlan?
+        let choices = candidates(spots: ranked(field, selection), origin: origin, radius: range)
         do {
-            try Task.checkCancellation()
-            progress("Finding nearby sights…")
-            // Dense cities can fill the local search result limit near the start.
-            // Search near a ranked point first, then include nearby fallbacks.
-            let focus = spots.first { (0.40...0.65).contains($0.fraction) } ?? spots[0]
-            var places = try await search(focus.destination(from: origin, meters: range),
-                                          within: min(260, range * 0.18))
-            try Task.checkCancellation()
-            places += try await search(origin, within: range)
-            try Task.checkCancellation()
-            let preferred = spots.filter { (0.40...0.68).contains($0.fraction) }
-            let choices = candidates(places: places, spots: preferred + spots.filter { !(0.40...0.68).contains($0.fraction) }, origin: origin, radius: range)
-            guard !choices.isEmpty else { throw Failure.empty }
-            for (i, candidate) in choices.enumerated() {
-                let destination = candidate.place.coordinate
+            for (i, spot) in choices.enumerated() {
+                try Task.checkCancellation()
+                let destination = spot.destination(from: origin, meters: range)
                 progress("Checking round trip \(i+1) of \(choices.count)…")
                 guard let out = try await leg(from: origin, to: destination),
                       let back = try await leg(from: destination, to: origin),
                       let total = estimate(out: out.expectedTravelTime, back: back.expectedTravelTime, minutes: minutes)
                 else { continue }
-                let plan = WalkPlan(name: candidate.place.name, destination: destination, spot: candidate.spot,
-                                outbound: out, inbound: back, totalMinutes: total, offset: candidate.offset)
-                // Keep the draw order for comparable walks. A short first match
-                // is a fallback while we look for a better use of the budget.
-                if total * 4 >= minutes * 3 { return plan }
-                if total > (best?.totalMinutes ?? 0) { best = plan }
+                return WalkPlan(destination: destination, spot: spot, outbound: out,
+                                inbound: back, totalMinutes: total)
             }
-            if let best { return best }
             throw Failure.noRoute
         } catch {
             try Task.checkCancellation()
-            if let best { return best }
             if let failure = error as? Failure { throw failure }
-            if let maps = error as? MKError {
-                if maps.code == .loadingThrottled { throw Failure.busy }
-                if maps.code == .placemarkNotFound { throw Failure.empty }
-            }
+            if let maps = error as? MKError, maps.code == .loadingThrottled { throw Failure.busy }
             throw Failure.network
         }
     }

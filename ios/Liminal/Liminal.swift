@@ -262,7 +262,7 @@ struct Liminal: View {
             if let walk {
                 MapPolyline(walk.outbound.polyline).stroke(gold, lineWidth: 6)
                 MapPolyline(walk.inbound.polyline).stroke(mint, style: StrokeStyle(lineWidth: 3, dash: [7, 5]))
-                Marker(walk.name, systemImage: "figure.walk", coordinate: walk.destination).tint(gold)
+                Marker(walk.coordinates, systemImage: "figure.walk", coordinate: walk.destination).tint(gold)
             } else if !walkable, let target {
                 Marker(pointName, systemImage: mode.symbol, coordinate: target).tint(gold)
             }
@@ -486,8 +486,8 @@ struct Liminal: View {
                     Text("Walkable tries the most unusual areas first and looks for a route that fits your time.")
                 }
                 Section("Walkable") {
-                    Text("Choose the time you have to get there and back. Your draw steers a search for nearby places. Apple Maps estimates each leg separately. We add 20% to walking time and reserve five minutes to look around.")
-                    Text("Apple Maps receives coordinates for place searches and directions. Kybos receives no coordinates. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
+                    Text("Choose the time you have to get there and back. Your draw picks coordinates. We try them in order until a round trip fits. Apple Maps estimates each leg separately. We add 20% to walking time and reserve five minutes to look around.")
+                    Text("Apple Maps receives coordinates for walking directions. Kybos receives no coordinates. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
                     Text("Choose Prepare to draw, hold your intention, then tap Generate my walk. Each live walk starts with a fresh draw. Replay uses a fixed recording. The gold line goes out and the dashed mint line comes back. Keep your start fixed to navigate back.")
                 }
                 Section("Your walk") {
@@ -513,7 +513,8 @@ struct Liminal: View {
     @ViewBuilder private var walkControls: some View {
         if let walk {
             VStack(alignment: .leading, spacing: 7) {
-                Text(walk.name).font(.title3.bold()).foregroundStyle(gold)
+                Text(walk.coordinates).font(.title3.monospacedDigit().bold()).foregroundStyle(gold)
+                    .textSelection(.enabled).lineLimit(1).minimumScaleFactor(0.75)
                 Text("\(walk.totalMinutes) of \(minutes) min · \(walk.distance / 1000, specifier: "%.1f") km round trip")
                     .font(.subheadline.bold()).monospacedDigit()
                 GeometryReader { geo in
@@ -529,10 +530,10 @@ struct Liminal: View {
                     Spacer()
                     Text("\(minutes - walk.totalMinutes) min extra")
                 }.font(.caption.bold())
-                Text("Includes a 5 min stop and 20% walking margin. Check access and allow for your pace.")
+                Text("Includes a 5 min stop and 20% margin. The path may end short of the pin. Stay on public paths.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button("Walk there") { directions(to: walk.destination, name: walk.name) }
+                    Button("Walk there") { directions(to: walk.destination, name: walk.coordinates) }
                     Button("Back to start") { directions(to: center, name: "Liminal start") }
                 }.buttonStyle(.bordered).font(.subheadline)
                 Text("Apple Maps uses your current location for directions.").font(.caption2).foregroundStyle(.secondary)
@@ -574,7 +575,7 @@ struct Liminal: View {
 
     private func planWalk(_ field: Field) {
         let start = center, selection = mode, budget = minutes
-        planning = "Finding places…"
+        planning = "Checking coordinates…"
         routing = Task { @MainActor in
             do {
                 let plan = try await WalkPlanner.plan(field: field, selection: selection, origin: start, minutes: budget) { text in

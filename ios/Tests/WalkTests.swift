@@ -14,33 +14,50 @@ import CoreLocation
 
         let data = try Data(contentsOf: URL(fileURLWithPath: "Liminal/Replay.bin"))
         let field = try Field(data, source: "Replay")
+        let origin = CLLocationCoordinate2D(latitude: 41.38, longitude: 2.17)
+        let radius = Planner.radius(minutes: 45)
         for mode in Selection.allCases {
             let ranked = Planner.ranked(field, mode)
             let first = field.spot(mode)
             precondition(ranked.count == 128 && ranked[0].angle == first.angle)
             precondition(ranked[0].fraction == first.fraction && ranked[0].count == first.count)
+
+            // In this fixture all five leading spots clear both distance limits.
+            let choices = Planner.candidates(spots: ranked, origin: origin, radius: radius)
+            precondition(choices.count == 5)
+            for (choice, expected) in zip(choices, ranked) {
+                precondition(choice.count == expected.count)
+                let pin = choice.destination(from: origin, meters: radius)
+                let original = expected.destination(from: origin, meters: radius)
+                precondition(pin.latitude == original.latitude && pin.longitude == original.longitude)
+            }
         }
         let power = Planner.ranked(field, .power).compactMap { $0.count }.map { abs($0 - 16) }
         precondition(power == power.sorted(by: >))
 
-        let origin = CLLocationCoordinate2D(latitude: 41.38, longitude: 2.17)
-        let radius = Planner.radius(minutes: 45)
-        let spots = Planner.ranked(field, .dense)
-        let pin = spots[0].destination(from: origin, meters: radius)
-        let places = spots.prefix(24).enumerated().map { index, spot in
-            Planner.Place(name: "Park \(index)", coordinate: spot.destination(from: origin, meters: radius))
+        // A 39 m neighbour of an earlier candidate is skipped even if another
+        // spot intervenes. Keep the 41 m neighbour without reordering by distance.
+        func picks(_ distances: [Int], within range: Double) -> [Int] {
+            let input = distances.map { Spot(fraction: Double($0) / range, angle: 0, count: nil) }
+            return Planner.candidates(spots: input, origin: origin, radius: range)
+                .map { Int(($0.fraction * range).rounded()) }
         }
-        let duplicate = Planner.Place(name: "Duplicate", coordinate: pin)
-        let choices = Planner.candidates(places: places + [duplicate], spots: spots, origin: origin, radius: radius)
-        precondition(choices.count == 5 && choices[0].offset == 0)
-        precondition(choices.filter { Planner.metres($0.place.coordinate, pin) < 40 }.count == 1)
+        precondition(picks([179, 800, 181, 839, 841, 800, 600, 450, 300], within: radius)
+                     == [800, 181, 841, 600, 450])
+        precondition(picks([109, 111, 111], within: 500) == [111])
+        precondition(picks([0, 100], within: radius).isEmpty)
 
-        let invalid = [Planner.Place(name: "Here", coordinate: origin),
-                       Planner.Place(name: "Far", coordinate: spots[0].destination(from: origin, meters: 10_000))]
-        precondition(Planner.candidates(places: invalid, spots: spots, origin: origin, radius: radius).isEmpty)
-        precondition(Planner.endpointsMatch(start: origin, end: pin, from: origin, to: pin))
-        precondition(!Planner.endpointsMatch(start: origin, end: origin, from: origin, to: pin))
-        precondition(!Planner.endpointsMatch(start: pin, end: origin, from: origin, to: pin))
-        print("Walking budget, ranking, candidate deduplication and route endpoints passed.")
+        // Both route endpoints must be within 30 m, or 20% for shorter legs.
+        func north(_ metres: Double) -> CLLocationCoordinate2D {
+            Spot(fraction: 1, angle: 0, count: nil).destination(from: origin, meters: metres)
+        }
+        for (length, tolerance) in [(500.0, 30.0), (100.0, 20.0)] {
+            let pin = north(length)
+            precondition(Planner.endpointsMatch(start: north(tolerance - 1), end: north(length + tolerance - 1),
+                                                from: origin, to: pin))
+            precondition(!Planner.endpointsMatch(start: north(tolerance + 1), end: pin, from: origin, to: pin))
+            precondition(!Planner.endpointsMatch(start: origin, end: north(length + tolerance + 1), from: origin, to: pin))
+        }
+        print("Walking budget, ranked coordinates, spacing and route endpoints passed.")
     }
 }
