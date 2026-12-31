@@ -4,6 +4,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0e2625">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<script>
+// Clear the address bar before any modules load or a location prompt appears.
+function takeInvitation() {
+  const fragment = location.hash
+  if (fragment) history.replaceState(null, '', location.pathname + location.search)
+  if (!fragment) return ''
+  return location.pathname === '/' && !location.search && !location.username && !location.password
+    ? location.origin + '/join' + fragment : 'invalid'
+}
+let incomingInvitation = takeInvitation()
+</script>
 <title>Kybos Liminal · Explore the improbable.</title>
 <style>
 *{box-sizing:border-box}
@@ -27,7 +39,11 @@ select,button,input{font:inherit;background:#0b262a;color:inherit;padding:10px 8
 button,select{font-weight:650;cursor:pointer}
 button:active{transform:scale(.97)}
 button:disabled{opacity:.55}
-#ble,#preview{color:#08221f;background:var(--mint);border:none;box-shadow:0 6px 22px #53f5c114}
+#sharing{border:1px solid var(--edge);background:#091f22;border-radius:16px;padding:12px 14px;margin:12px 0}
+#sharing summary{font-weight:650}
+#host{overflow-wrap:anywhere;color:var(--mint)}
+#shared{width:100%;margin-top:10px}
+#shared,#accept,#review,#preview{color:#08221f;background:var(--mint);border:none;box-shadow:0 6px 22px #53f5c114}
 #replay{color:var(--gold);border-color:#b08446}
 output{display:block;min-height:2.9em;font-size:15px;font-variant-numeric:tabular-nums;text-align:center;color:#c5e0d9}
 #heading{font-weight:750;font-size:30px;text-align:center;color:var(--gold);letter-spacing:-.03em}
@@ -44,6 +60,24 @@ summary{cursor:pointer;color:var(--mint)}
 <header><small>KYBOS / QREG-2000</small><span class="track">FIELD STUDY 01</span></header>
 <h1>Liminal</h1>
 <p>Explore the improbable.</p>
+<details id="sharing" hidden>
+<summary id="access">Have an invitation?</summary>
+<p id="server">Shared Kybos · <strong id="host"></strong></p>
+<div id="paste">
+<div class="row"><input id="link" type="password" aria-label="Private invitation link" placeholder="Paste invitation link" autocomplete="off" spellcheck="false"></div>
+<div class="row"><button id="review">Review invitation</button></div>
+</div>
+<div id="check" hidden>
+<p>Accept only if you know the sender and trust this server. Accepting uses the link once and saves access in this browser. Your location stays on this device.</p>
+<p id="replace" hidden>This replaces your existing access in this browser.</p>
+<div class="row"><button id="accept">Accept invitation</button><button id="cancel">Cancel</button></div>
+</div>
+<div id="membership" hidden>
+<p>Clearing site data or forgetting access removes the saved credential. You’ll need another invitation to reconnect.</p>
+<div class="row"><button id="forget">Forget access</button></div>
+</div>
+<p role="status" id="feedback"></p>
+</details>
 <div class="row"><select id="mode" aria-label="Selection"><option value="dense">Attractor</option><option value="sparse">Void</option><option value="power">Power</option><option value="single">Blind Spot</option></select>
 <select id="radius" aria-label="Radius"><option value="250">250 m radius</option><option selected value="500">500 m radius</option><option value="1000">1 km radius</option><option value="3000">3 km radius</option></select></div>
 <div class="track"><span id="phase">READY</span><span>2,048 POINTS</span></div>
@@ -51,6 +85,7 @@ summary{cursor:pointer;color:var(--mint)}
 <div id="heading"></div>
 <progress id="progress" max="8192" aria-label="Draw progress" hidden></progress>
 <output id="result">Draw 2,048 points to find a direction.</output>
+<button id="shared" hidden>Draw from shared Kybos</button>
 <div class="row"><button id="ble">Draw via Bluetooth</button><button id="replay">Replay</button></div>
 <p id="help">Hold the board button for 3 seconds, then choose Kybos QREG when you draw.</p>
 <div class="row"><button id="gps">Use my location</button><button id="clear" hidden>Clear origin</button></div>
@@ -69,6 +104,7 @@ summary{cursor:pointer;color:var(--mint)}
 </details>
 <script type="module">
 import {field,destination,bluetooth} from './core.mjs'
+import {invitation,sharedDevice} from './shared.mjs'
 const $=id=>document.getElementById(id)
 const ctx=document.querySelector('canvas').getContext('2d')
 ctx.translate(340,340)
@@ -141,12 +177,83 @@ function render(){
     $('maps').hidden=false
   }
 }
-async function draw(direct){
-  $('ble').disabled=$('replay').disabled=true
+let device,pending
+function refreshAccess(){
+  const connected=device.connected()
+  $('access').textContent=pending?'Review invitation':connected?'Shared Kybos connected':'Have an invitation?'
+  $('replace').hidden=!connected
+  $('check').hidden=!pending
+  $('paste').hidden=!!pending
+  $('membership').hidden=!connected||!!pending
+  $('shared').hidden=!connected
+}
+function review(link){
+  $('link').value=''
+  pending=invitation(link,location.origin)
+  $('sharing').open=true
+  $('feedback').textContent=pending?'':'Paste the full HTTPS invitation for this server, including everything after #.'
+  refreshAccess()
+}
+function lock(active){
+  for(const id of ['shared','ble','replay','review','accept','cancel','forget'])$(id).disabled=active
+}
+if(location.protocol==='https:'){
+  $('sharing').hidden=false
+  $('host').textContent=location.host
+  try{
+    device=sharedDevice({storage:localStorage,origin:location.origin})
+    refreshAccess()
+  }catch{
+    device=null
+    $('paste').hidden=true
+    $('feedback').textContent='Allow site storage to use a shared Kybos.'
+  }
+}
+if(device){
+  if(incomingInvitation)review(incomingInvitation)
+  $('review').onclick=()=>review($('link').value)
+  $('accept').onclick=async()=>{
+    if(!pending)return
+    lock(true)
+    $('feedback').textContent='Connecting…'
+    try{
+      await device.accept(pending)
+      pending=null
+      $('feedback').textContent='Access saved. Choose Draw from shared Kybos to begin.'
+    }catch(error){$('feedback').textContent=error.message}
+    finally{lock(false);refreshAccess()}
+  }
+  $('cancel').onclick=()=>{
+    pending=null
+    $('feedback').textContent=''
+    $('sharing').open=false
+    refreshAccess()
+  }
+  $('forget').onclick=()=>{
+    if(!confirm('Forget access on this browser? You will need another invitation.'))return
+    device.forget()
+    $('feedback').textContent='Access removed from this browser.'
+    refreshAccess()
+  }
+  $('shared').onclick=()=>draw('shared')
+  window.addEventListener('storage',refreshAccess)
+  window.addEventListener('pageshow',refreshAccess)
+  window.addEventListener('pagehide',()=>{
+    pending=null
+    $('link').value=''
+  })
+}
+window.addEventListener('hashchange',()=>{
+  const link=takeInvitation()
+  if(device&&link&&!$('accept').disabled)review(link)
+})
+async function draw(kind){
+  lock(true)
   phase('busy','DRAWING')
   bytes=null;render();status('Waiting for a draw…')
   try{
-    if(direct){source='BLE';bytes=await bluetooth(status)}
+    if(kind==='shared'){source='Shared USB';bytes=await device.draw()}
+    else if(kind==='ble'){source='BLE';bytes=await bluetooth(status)}
     else{
       const response=await fetch('./replay.bin')
       if(!response.ok)throw Error('Could not load the recorded sample.')
@@ -155,7 +262,7 @@ async function draw(direct){
     render()
     phase('done','DRAW COMPLETE')
   }catch(e){phase('idle','TRY AGAIN');bytes=null;status(e.name==='NotFoundError'?'No board selected. Hold the button for 3 seconds and retry.':e.message)}
-  finally{$('ble').disabled=$('replay').disabled=false}
+  finally{lock(false);if(device)refreshAccess()}
 }
 let locationRequest=0
 function locate(){
@@ -170,8 +277,8 @@ $('gps').onclick=locate
 $('clear').onclick=()=>{locationRequest++;$('lat').value=$('lon').value='';render()}
 $('preview').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
 $('route').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
-$('replay').onclick=()=>draw(false)
-$('ble').onclick=()=>draw(true)
+$('replay').onclick=()=>draw('replay')
+$('ble').onclick=()=>draw('ble')
 for(const id of ['lat','lon','mode','radius'])$(id).oninput=()=>{
   if(id==='lat'||id==='lon')locationRequest++
   render()
@@ -185,7 +292,8 @@ if(!navigator.geolocation){
   $('gps').hidden=true
   $('manual').open=true
   $('notice').textContent='Location unavailable. Enter coordinates manually.'
-}else if(!$('lat').value && !$('lon').value) locate()
+}else if(!incomingInvitation && !$('lat').value && !$('lon').value) locate()
+incomingInvitation=''
 </script>
 </body>
 </html>

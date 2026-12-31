@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Replay a recorded draw | Yes | Yes |
 | Connect a QREG-2000 Rev B | Core Bluetooth | Web Bluetooth in Chrome on Android |
-| Use an invitation to a shared device | Yes | — |
+| Use an invitation to a shared device | Yes | Same-origin HTTPS |
 | Explore a destination | MapKit | Google Maps link |
 | Plan a walk within a time budget | Walkable | — |
 
@@ -27,6 +27,10 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web
 Choose **Replay**. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Switch between Attractor and Void to compare two places in the same draw.
 
 For a phone, serve the contents of `web/` over HTTPS. Web Bluetooth requires a secure context. No build step or package installation is needed.
+
+For shared draws, serve the web files from the same dedicated HTTPS origin as the invitation and draw endpoints. In Chrome on Android, follow the invitation into the browser or paste the full link under **Have an invitation?** Check the server and choose **Accept invitation**. Tap **Draw from shared Kybos** to get a new point cloud.
+
+Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Forget access** removes the credential locally. Only the host can revoke it on the server. Keep third-party scripts and other applications off this origin.
 
 ### iPhone
 
