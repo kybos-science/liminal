@@ -23,7 +23,7 @@ quantum avalanche noise from two diodes. Replay uses a recorded draw.
 
 Open your private invitation in a regular Chrome tab on Android. The web app redeems the link automatically and remembers this browser. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
 
-Use **Draw from shared Kybos** to request a new point cloud, **Draw via Bluetooth** for nearby hardware or **Replay** to explore the same recording as the iPhone app. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Switch between Attractor and Void to compare two places in the same draw.
+Choose **Use shared Kybos** or **Use Bluetooth** for nearby hardware. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. **Replay** opens the recorded sample directly. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Switch between Attractor and Void to compare two places in the same draw.
 
 Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Browser access → Forget access** removes the credential locally. Only the host can revoke it on the server.
 

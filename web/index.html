@@ -85,7 +85,11 @@ summary{cursor:pointer;color:var(--mint)}
   #intention svg{width:72px;margin-bottom:8px}
   #intention p,#examples{margin:8px auto}
 }
-@media(max-height:530px){#intention svg{display:none}}
+@media(max-height:530px){#intention:not(.generating) svg{display:none}}
+#intention.generating{padding-block:clamp(16px,5vh,38px)}
+#intention.generating svg{width:clamp(76px,24vh,176px)}
+#intention.generating #pause{margin-bottom:0}
+#intention.generating #options{display:none}
 [hidden]{display:none}
 </style>
 <body>
@@ -117,8 +121,8 @@ summary{cursor:pointer;color:var(--mint)}
 <div id="heading"></div>
 <progress id="progress" max="8192" aria-label="Draw progress" hidden></progress>
 <output id="result">Draw 2,048 points to find a direction.</output>
-<button id="shared">Draw from shared Kybos</button>
-<div class="row"><button id="ble">Draw via Bluetooth</button><button id="replay">Replay</button></div>
+<button id="shared">Use shared Kybos</button>
+<div class="row"><button id="ble">Use Bluetooth</button><button id="replay">Replay</button></div>
 <p id="help">Hold the board button for 3 seconds, then choose Kybos QREG when you draw.</p>
 <div class="row"><button id="gps">Use my location</button><button id="clear" hidden>Clear origin</button></div>
 <details id="manual"><summary>Enter a starting point manually</summary>
@@ -140,7 +144,7 @@ summary{cursor:pointer;color:var(--mint)}
 <p>This browser remembers your access. Clearing site data or forgetting access means you’ll need another invitation.</p>
 <button id="forget">Forget access</button>
 </details>
-<dialog id="intention" aria-labelledby="thought" aria-describedby="pause examples private">
+<dialog id="intention" aria-labelledby="thought" aria-describedby="pause">
 <svg viewBox="0 0 128 128" fill="none" stroke="#87f3cd" aria-hidden="true">
 <circle cx="64" cy="64" r="60" stroke-dasharray="1 5.283" stroke-width="3" opacity=".55"/>
 <g class="breath">
@@ -151,17 +155,20 @@ summary{cursor:pointer;color:var(--mint)}
 <circle cx="64" cy="64" r="12" stroke="#ffbf65" opacity=".4"/>
 <circle cx="64" cy="64" r="5" fill="#ffbf65" stroke="none"/>
 </svg>
-<small>BEFORE THE DRAW</small>
-<h2 id="thought">Hold a thought.</h2>
+<div role="status" aria-atomic="true">
+<small id="stage">BEFORE THE DRAW</small>
+<h2 id="thought">Choose a thought.</h2>
 <p id="pause">If you like, picture something you’d enjoy noticing on your walk.</p>
+</div>
+<div id="options">
 <ul id="examples">
 <li>A splash of yellow</li>
 <li>A place that feels quiet</li>
 <li>Something I’ve walked past a hundred times</li>
 </ul>
-<p id="private">You can skip this. Your thought stays private and won’t change the draw.</p>
-<button id="continueDraw" autofocus>Draw now</button>
+<button id="continueDraw" autofocus>Generate my point</button>
 <button id="cancelDraw">Cancel</button>
+</div>
 </dialog>
 </main>
 <script type="module">
@@ -301,17 +308,28 @@ $('forget').onclick=()=>{
   device.forget()
   gate()
 }
+const dialog=$('intention')
+const promptFields=[$('stage'),$('thought'),$('pause')]
+const readyText=promptFields.map(node=>node.textContent)
+function showPrompt(generating){
+  const copy=generating?['GENERATING','Hold that thought.','Picture it as clearly as you can.']:readyText
+  dialog.classList.toggle('generating',generating)
+  promptFields.forEach((node,i)=>node.textContent=copy[i])
+}
 function beforeDraw(kind){
-  const dialog=$('intention')
-  // Keep the BLE picker in the trusted click, without awaiting a modal result.
+  showPrompt(false)
+  // Start the BLE picker directly in the trusted click, never after an animation.
   $('continueDraw').onclick=()=>{
-    if(!dialog.open)return
-    dialog.close()
-    draw(kind)
+    if(!dialog.open||dialog.classList.contains('generating'))return
+    showPrompt(true)
+    draw(kind).finally(()=>dialog.close())
   }
   dialog.showModal()
 }
-$('cancelDraw').onclick=()=>$('intention').close()
+dialog.oncancel=event=>{
+  if(dialog.classList.contains('generating'))event.preventDefault()
+}
+$('cancelDraw').onclick=()=>dialog.close()
 $('shared').onclick=()=>beforeDraw('shared')
 window.addEventListener('storage',event=>{
   if(event.key===null||device?.changed(event.key))openAccess()
@@ -322,6 +340,10 @@ window.addEventListener('hashchange',()=>{
   const link=takeInvitation()
   if(link&&$('app').hidden)openAccess(link)
 })
+function pulse(milliseconds){
+  // Android may decline vibration in silent mode or while the page is hidden.
+  try { navigator.vibrate?.(milliseconds) } catch {}
+}
 async function draw(kind){
   if($('app').hidden||!device?.connected())return gate()
   const current=session
@@ -329,17 +351,21 @@ async function draw(kind){
   phase('busy','DRAWING')
   bytes=null;render();status('Waiting for a draw…')
   try{
-    if(kind==='shared'){source='Shared USB';bytes=await device.draw()}
-    else if(kind==='ble'){source='BLE';bytes=await bluetooth(status)}
-    else{
+    if(kind==='replay'){
       const response=await fetch('./replay.bin')
       if(!response.ok)throw Error('Could not load the recorded sample.')
       source='Replay';bytes=await response.arrayBuffer()
+    }else{
+      source=kind==='shared'?'Shared USB':'BLE'
+      const request=kind==='shared'?device.draw():bluetooth(status)
+      pulse(10)
+      bytes=await request
     }
     if(current!==session){bytes=null;return}
     if(!device.connected())return gate()
     render()
     phase('done','DRAW COMPLETE')
+    if(kind!=='replay')pulse(18)
   }catch(e){
     if(current!==session)return
     if(!device.connected())return gate(e.message)

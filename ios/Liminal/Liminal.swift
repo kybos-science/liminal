@@ -54,7 +54,9 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 
 struct Liminal: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var breathing = false
+    @ViewState private var drawingLive = false
+    @ViewState private var startedDraws = 0
+    @ViewState private var completedDraws = 0
     @StateObject private var board = Board()
     @StateObject private var origin = Origin()
     @ViewState private var source = SharedKybos.configuredHost.isEmpty ? Source.replay : Source.shared
@@ -154,6 +156,14 @@ struct Liminal: View {
         .onChange(of: pointRadius) { resetRoute() }
         .onChange(of: minutes) { resetRoute() }
         .onChange(of: walkable) { resetRoute() }
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.65), trigger: startedDraws)
+        .sensoryFeedback(.success, trigger: completedDraws)
+        .onReceive(board.$progress) { progress in
+            guard drawingLive, progress == nil else { return }
+            drawingLive = false
+            if board.field != nil { completedDraws += 1 }
+            if case .intention = sheet { sheet = nil }
+        }
         .onReceive(board.$field) { field in
             guard pendingWalk, let field else { return }
             pendingWalk = false
@@ -185,6 +195,7 @@ struct Liminal: View {
                     .presentationDetents([.fraction(0.82), .large])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(ink)
+                    .interactiveDismissDisabled(board.busy)
             case .invite(let link):
                 InvitationView(link: link, currentHost: sharedHost) { host in
                     sharedHost = host
@@ -367,7 +378,7 @@ struct Liminal: View {
                 } label: {
                     HStack {
                         Image(systemName: source == .replay ? "arrow.counterclockwise" : "location.north.fill")
-                        Text(source == .replay ? "Replay draw" : "Set an intention")
+                        Text(source == .replay ? "Replay draw" : "Prepare to draw")
                         Spacer()
                         Image(systemName: "arrow.right")
                     }.font(.headline).padding(.horizontal, 20).frame(height: 52)
@@ -413,44 +424,60 @@ struct Liminal: View {
 
     private func beginDraw() {
         guard hasCenter, !origin.locating, !board.busy else { return }
-        sheet = nil
         resetRoute()
         pendingWalk = walkable
+        if source != .replay {
+            drawingLive = true
+            startedDraws += 1
+        }
         board.start(source)
     }
 
     private var intention: some View {
         ScrollView {
             VStack(spacing: 20) {
-                ZStack {
-                    Circle().stroke(mint.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [1, 5]))
-                    Circle().stroke(mint.opacity(0.55)).padding(8)
-                        .scaleEffect(reduceMotion ? 1 : breathing ? 1.12 : 0.62)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: breathing)
-                    Circle().fill(gold).padding(25).shadow(color: gold.opacity(0.65), radius: 12)
-                }.frame(width: 76, height: 76).accessibilityHidden(true)
-                    .onAppear { breathing = true }
-                    .onDisappear { breathing = false }
-                Text("Hold a thought.").font(.system(.largeTitle, design: .rounded).bold())
-                Text("Take a breath. What would you like to notice on this walk?")
-                    .font(.title3).multilineTextAlignment(.center)
-                VStack(alignment: .leading, spacing: 13) {
-                    Text("TRY HOLDING ONE IN MIND").font(.caption.monospaced().bold()).tracking(1).foregroundStyle(mint)
-                    Label("A splash of yellow", systemImage: "sun.max")
-                    Label("A place that feels quiet", systemImage: "leaf")
-                    Label("Something I’ve walked past a hundred times", systemImage: "eye")
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                Text("Your thought stays private. It can guide what you notice, but it won’t change the draw.")
-                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button(action: beginDraw) {
-                    Label(walkable ? "Find a walk" : "Reveal my point", systemImage: walkable ? "figure.walk" : "location.north.fill")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
-                        .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
+                FocusLight(mint: mint, gold: gold, reduceMotion: reduceMotion)
+                    .frame(width: 108, height: 108)
+                    .scaleEffect(board.busy && !reduceMotion ? 1.15 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: board.busy)
+                    .padding(.vertical, 6)
+                if let progress = board.progress {
+                    Text("Hold that thought.")
+                        .font(.system(.largeTitle, design: .rounded).bold())
+                    Text("Picture it as clearly as you can. Keep it in mind as the points take shape.")
+                        .font(.title3)
+                    HStack(spacing: 12) {
+                        ProgressView().tint(mint)
+                        Text(progress).monospacedDigit()
+                    }.foregroundStyle(mint).padding(.vertical, 24)
+                    Button("Cancel draw") {
+                        pendingWalk = false
+                        board.stop()
+                    }.foregroundStyle(.secondary)
+                } else {
+                    Text("Hold a thought.")
+                        .font(.system(.largeTitle, design: .rounded).bold())
+                    Text("Take a breath. Picture something you’d like to encounter.")
+                        .font(.title3)
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text("TRY ONE OF THESE").font(.caption.monospaced().bold()).tracking(1).foregroundStyle(mint)
+                        Label("A splash of yellow", systemImage: "sun.max")
+                        Label("A place that feels quiet", systemImage: "leaf")
+                        Label("Something I’ve walked past a hundred times", systemImage: "eye")
+                    }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                    Text("When the image feels clear, start the draw and hold it in mind.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button(action: beginDraw) {
+                        Label("Generate my point", systemImage: "location.north.fill")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
+                    }.disabled(!hasCenter || origin.locating)
+                    Button("Cancel") { sheet = nil }.foregroundStyle(.secondary)
                 }
-                Button("Skip intention and draw", action: beginDraw).foregroundStyle(mint)
-                Button("Cancel") { sheet = nil }.foregroundStyle(.secondary)
-            }.padding(.horizontal, 22).padding(.vertical, 30)
+            }.multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 22).padding(.vertical, 30)
         }
     }
 
@@ -546,7 +573,7 @@ struct Liminal: View {
                     prepareDraw()
                 }
             } label: {
-                Label((walk == nil && board.field != nil) || source == .replay ? "Find a walk" : "Set an intention", systemImage: "figure.walk")
+                Label((walk == nil && board.field != nil) || source == .replay ? "Find a walk" : "Prepare to draw", systemImage: "figure.walk")
                     .font(.headline).frame(maxWidth: .infinity).frame(height: 50)
                     .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 16))
             }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)
@@ -604,5 +631,32 @@ struct Liminal: View {
             camera = .automatic
             routing = nil
         }
+    }
+}
+
+private struct FocusLight: View {
+    let mint: Color
+    let gold: Color
+    let reduceMotion: Bool
+    @ViewState private var expanded = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(mint.opacity(0.45), style: StrokeStyle(lineWidth: 2, dash: [1, 5]))
+            Circle().stroke(mint.opacity(0.3)).padding(12)
+            ForEach([-1, 1], id: \.self) { side in
+                Circle().stroke(mint.opacity(0.7), lineWidth: 1)
+                    .frame(width: 56, height: 56)
+                    .offset(x: CGFloat(side) * (expanded ? 18 : 3))
+            }
+            Circle().fill(RadialGradient(colors: [gold.opacity(0.5), .clear],
+                                         center: .center, startRadius: 2, endRadius: 36))
+                .scaleEffect(expanded ? 1.25 : 0.7)
+            Circle().fill(gold).frame(width: 13, height: 13)
+        }
+        .accessibilityHidden(true)
+        .onAppear { expanded = !reduceMotion }
+        .onChange(of: reduceMotion) { expanded = !reduceMotion }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: expanded)
     }
 }
