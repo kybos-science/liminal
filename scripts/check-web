@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+node --check web/core.mjs
+sed -n '/<script type="module">/,/<\/script>/p' web/index.html | sed '1d;$d' | node --input-type=module --check
+node tests/test.mjs
+node --test tests/test-ble.mjs
+node tests/parity.mjs

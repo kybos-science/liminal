@@ -1,0 +1,9 @@
+Kybos Liminal
+Copyright 2026 the Kybos Liminal contributors
+
+The replay fixtures in ios/Liminal/Replay.bin and web/replay.bin contain
+the same first 8,192 bytes of a Kybos Rev A Bluetooth capture.
+
+The Apache License, Version 2.0 does not grant rights to the Kybos names
+or marks beyond the uses described in Section 6. Distribution of a fork
+does not imply endorsement by Kybos.

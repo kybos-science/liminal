@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e2625">
+<meta name="referrer" content="no-referrer">
+<title>Kybos Liminal · Explore the improbable.</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#87f3cd;--gold:#ffbf65;--edge:#214745;background:#041416}
+body{margin:auto;max-width:530px;padding:20px clamp(14px,5vw,26px) 48px;color:#edfff9;font:16px/1.45 system-ui;background:radial-gradient(ellipse at 50% 32%,#0a3135,transparent 58%)}
+header,.row,.track{display:flex;align-items:center;gap:8px;margin:12px 0}
+header,.track{justify-content:space-between;margin:0}
+h1{font-size:clamp(36px,10vw,50px);letter-spacing:-.065em;line-height:1.15;margin:6px 0 0}
+small,.track,#coords{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:.13em;color:var(--mint)}
+small:before{content:'✦';color:var(--gold);margin-right:7px}
+.track{color:#8fbbb5;letter-spacing:.07em;margin:12px 0 0}
+#phase{color:var(--gold)}
+.scope{position:relative;width:min(100%,39vh);margin:auto}
+canvas{display:block;width:100%;background:radial-gradient(circle,#17564c44 0%,#05171c77 60%,transparent 63%)}
+.scope:after{content:'';position:absolute;inset:6%;border-radius:50%;background:conic-gradient(transparent 75%,#75ffda1a 99%,#75ffda77 100%);pointer-events:none}
+body[data-state=busy] .scope:after{animation:sweep 2.5s linear infinite}
+body[data-state=done] .scope:after{display:none}
+@keyframes sweep{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.scope:after{animation:none!important}}
+select,button,input{font:inherit;background:#0b262a;color:inherit;padding:10px 8px;border:1px solid var(--edge);border-radius:14px;min-height:48px;min-width:0;flex:1}
+button,select{font-weight:650;cursor:pointer}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.55}
+#ble,#preview{color:#08221f;background:var(--mint);border:none;box-shadow:0 6px 22px #53f5c114}
+#replay{color:var(--gold);border-color:#b08446}
+output{display:block;min-height:2.9em;font-size:15px;font-variant-numeric:tabular-nums;text-align:center;color:#c5e0d9}
+#heading{font-weight:750;font-size:30px;text-align:center;color:var(--gold);letter-spacing:-.03em}
+progress{display:block;accent-color:var(--mint);width:100%;height:6px}
+p{font-size:14px;margin:7px 0;color:#a8c4c0}
+details{margin-top:16px;border-top:1px solid var(--edge);padding-top:12px}
+summary{cursor:pointer;color:var(--mint)}
+#coords{font-size:14px;text-align:center}
+#maps{background:#0b2327;padding:12px;border-radius:20px;margin-top:12px}
+#mode{color:var(--gold)}
+[hidden]{display:none}
+</style>
+<body>
+<header><small>KYBOS / QREG-2000</small><span class="track">FIELD STUDY 01</span></header>
+<h1>Liminal</h1>
+<p>Explore the improbable.</p>
+<div class="row"><select id="mode" aria-label="Selection"><option value="dense">Attractor</option><option value="sparse">Void</option><option value="power">Power</option><option value="single">Blind Spot</option></select>
+<select id="radius" aria-label="Radius"><option value="250">250 m radius</option><option selected value="500">500 m radius</option><option value="1000">1 km radius</option><option value="3000">3 km radius</option></select></div>
+<div class="track"><span id="phase">READY</span><span>2,048 POINTS</span></div>
+<div class="scope"><canvas width="680" height="680" aria-label="Point cloud with north at top"></canvas></div>
+<div id="heading"></div>
+<progress id="progress" max="8192" aria-label="Draw progress" hidden></progress>
+<output id="result">Draw 2,048 points to find a direction.</output>
+<div class="row"><button id="ble">Draw via Bluetooth</button><button id="replay">Replay</button></div>
+<p id="help">Hold the board button for 3 seconds, then choose Kybos QREG when you draw.</p>
+<div class="row"><button id="gps">Use my location</button><button id="clear" hidden>Clear origin</button></div>
+<details id="manual"><summary>Enter a starting point manually</summary>
+<div class="row"><input aria-label="Latitude" id="lat" placeholder="Latitude" type="number" step="any" min="-90" max="90" autocomplete="off"><input aria-label="Longitude" id="lon" placeholder="Longitude" type="number" step="any" min="-180" max="180" autocomplete="off"></div></details>
+<p id="notice" role="status"></p>
+<section id="maps" hidden>
+<p id="coords"></p>
+<p>Opening Google Maps shares the target with Google. Walking directions may also use your current location.</p>
+<div class="row"><button id="preview">Preview pin</button><button id="route">Walking route</button></div>
+</section>
+<p>Distances are straight lines. Check public access before walking. Skip unsafe or inaccessible targets.</p>
+<details><summary>How it works</summary>
+<p>Each draw uses 8,192 bytes from one source. Switch modes or change radius to reuse that draw. Across 128 equal areas, Attractor picks the highest count and Void the lowest. Power picks the count furthest from 16, favoring Attractor on ties. Extremes occur naturally. Blind Spot uses just the first sample.</p>
+<p>Your origin stays in this page. Replay always uses the same recorded sample. You can draw without sharing location or opening a map.</p>
+</details>
+<script type="module">
+import {field,destination,bluetooth} from './core.mjs'
+const $=id=>document.getElementById(id)
+const ctx=document.querySelector('canvas').getContext('2d')
+ctx.translate(340,340)
+let bytes,source,targetCoords=null
+const xy=([r,a])=>[300*r*Math.sin(a),-300*r*Math.cos(a)]
+function status(text){
+  $('result').textContent=text
+  const match=/^Reading ([0-9,]+)/.exec(text)
+  if(match)$('progress').value=Number(match[1].replace(',',''))
+}
+function phase(state,label){
+  document.body.dataset.state=state
+  $('phase').textContent=label
+  $('progress').hidden=state!=='busy'
+  $('progress').removeAttribute('value')
+}
+function render(){
+  targetCoords=null
+  $('maps').hidden=true
+  $('clear').hidden=!$('lat').value && !$('lon').value
+  const lat=$('lat').valueAsNumber,lon=$('lon').valueAsNumber
+  const valid=Math.abs(lat)<=90 && Math.abs(lon)<=180
+  if(!valid&&!$('clear').hidden) $('notice').textContent='Enter latitude from −90 to 90 and longitude from −180 to 180.'
+  else $('notice').textContent=valid?'Origin set on this device.':'Origin optional. Add one to preview your target.'
+  ctx.clearRect(-340,-340,680,680)
+  ctx.save()
+  for(let i=0;i<120;i++){
+    const a=i*Math.PI/60
+    ctx.strokeStyle=i%5?'#35605e':'#8acaaf'
+    ctx.lineWidth=i%5?1:2
+    ctx.beginPath();ctx.moveTo(...xy([i%5?.987:.966,a]));ctx.lineTo(...xy([1,a]));ctx.stroke()
+  }
+  ctx.restore()
+  ctx.strokeStyle='#38605e'
+  ctx.lineWidth=1
+  for(let i=1;i<=8;i++){ctx.beginPath();ctx.arc(0,0,300*Math.sqrt(i/8),0,7);ctx.stroke()}
+  for(let i=0;i<16;i++){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(...xy([1,i*Math.PI/8]));ctx.stroke()}
+  ctx.font='bold 26px system-ui';ctx.textAlign='center';ctx.textBaseline='middle'
+  ctx.fillStyle='#92dcca'
+  for(const [i,c] of [...'NESW'].entries()) ctx.fillText(c,...xy([1.07,i*Math.PI/2]))
+  ctx.save()
+  ctx.shadowColor='#69ffbd';ctx.shadowBlur=22
+  ctx.beginPath();ctx.arc(0,0,9,0,7);ctx.fill()
+  ctx.restore()
+  $('heading').textContent=''
+  if(!bytes)return
+  const {points,target,count}=field(bytes,$('mode').value)
+  if(count!==undefined){
+    const ring=Math.floor(target[0]**2*8), angle=target[1]-Math.PI/2
+    ctx.beginPath()
+    ctx.arc(0,0,300*Math.sqrt((ring+1)/8),angle-Math.PI/16,angle+Math.PI/16)
+    ctx.arc(0,0,300*Math.sqrt(ring/8),angle+Math.PI/16,angle-Math.PI/16,true)
+    ctx.closePath();ctx.fillStyle='#ffc26b55';ctx.fill()
+  }
+  ctx.fillStyle='#9ae2cb'
+  for(const p of points){const [x,y]=xy(p);ctx.fillRect(x,y,3,3)}
+  ctx.strokeStyle='#ffbc56';ctx.lineWidth=5
+  ctx.save()
+  ctx.shadowBlur=24;ctx.shadowColor='#ffc36a';ctx.fillStyle='#ffbf65'
+  ctx.beginPath();ctx.arc(...xy(target),17,0,7);ctx.stroke()
+  ctx.beginPath();ctx.arc(...xy(target),7,0,7);ctx.fill()
+  ctx.restore()
+  const radius=+$('radius').value
+  const winner=$('mode').value==='power' ? (count>=16?'Attractor · ':'Void · ') : ''
+  $('heading').textContent=Math.round(radius*target[0])+' m  ·  '+Math.round(target[1]*180/Math.PI)%360+'°'
+  status(source+' · '+winner+(count===undefined?'Blind Spot':count+' in sector (16 expected)'))
+  if(valid){
+    targetCoords=destination(lat,lon,radius,target).map(x=>x.toFixed(5)).join(',')
+    $('coords').textContent='Target · '+targetCoords.replace(',',', ')
+    $('maps').hidden=false
+  }
+}
+async function draw(direct){
+  $('ble').disabled=$('replay').disabled=true
+  phase('busy','DRAWING')
+  bytes=null;render();status('Waiting for a draw…')
+  try{
+    if(direct){source='BLE';bytes=await bluetooth(status)}
+    else{
+      const response=await fetch('./replay.bin')
+      if(!response.ok)throw Error('Could not load the recorded sample.')
+      source='Replay';bytes=await response.arrayBuffer()
+    }
+    render()
+    phase('done','DRAW COMPLETE')
+  }catch(e){phase('idle','TRY AGAIN');bytes=null;status(e.name==='NotFoundError'?'No board selected. Hold the button for 3 seconds and retry.':e.message)}
+  finally{$('ble').disabled=$('replay').disabled=false}
+}
+let locationRequest=0
+function locate(){
+  const token=++locationRequest
+  $('notice').textContent='Locating…'
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    if(token!==locationRequest)return
+    $('lat').value=coords.latitude;$('lon').value=coords.longitude;render()
+  },()=>{if(token===locationRequest){$('notice').textContent='Location unavailable. Enter coordinates manually.';$('manual').open=true}}, {timeout:12000,enableHighAccuracy:true})
+}
+$('gps').onclick=locate
+$('clear').onclick=()=>{locationRequest++;$('lat').value=$('lon').value='';render()}
+$('preview').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
+$('route').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
+$('replay').onclick=()=>draw(false)
+$('ble').onclick=()=>draw(true)
+for(const id of ['lat','lon','mode','radius'])$(id).oninput=()=>{
+  if(id==='lat'||id==='lon')locationRequest++
+  render()
+}
+if(!navigator.bluetooth){
+  $('ble').hidden=true
+  $('help').textContent='Bluetooth requires a compatible browser such as Chrome on Android and an HTTPS page or localhost.'
+}
+render()
+if(!navigator.geolocation){
+  $('gps').hidden=true
+  $('manual').open=true
+  $('notice').textContent='Location unavailable. Enter coordinates manually.'
+}else if(!$('lat').value && !$('lon').value) locate()
+</script>
+</body>
+</html>
