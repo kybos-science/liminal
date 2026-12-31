@@ -2,7 +2,12 @@
 
 # Kybos Liminal
 
-**Explore the improbable.** Hold a thought in mind, choose a radius and let a draw from a Kybos QREG-2000 suggest a destination. What catches your eye on the way?
+**Explore the improbable.**
+
+Hold a thought in your mind. Let quantum noise choose a destination. Explore the strange coincidences that may lie between the two.
+
+Liminal maps 2,048 points from one QREG-2000 draw. The instrument uses
+quantum avalanche noise from two diodes. Replay uses a recorded draw.
 
 | Feature | iPhone | Web |
 | --- | --- | --- |
