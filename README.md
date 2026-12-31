@@ -12,25 +12,17 @@
 | Explore a destination | MapKit | Google Maps link |
 | Plan a walk within a time budget | Walkable | — |
 
-## Try Replay first
-
-Replay uses the same 8,192 recorded bytes on both platforms. No hardware, account or invitation is required. Keep the centre, radius and mode fixed to reproduce a destination.
+## Getting started
 
 ### Web
 
-Run this from the repository root and open [localhost:8000](http://localhost:8000).
+Open your private invitation in a regular Chrome tab on Android. The web app redeems the link automatically and remembers this browser. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
 
-```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory web
-```
+Use **Draw from shared Kybos** to request a new point cloud, **Draw via Bluetooth** for nearby hardware or **Replay** to explore the same recording as the iPhone app. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Switch between Attractor and Void to compare two places in the same draw.
 
-Choose **Replay**. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Switch between Attractor and Void to compare two places in the same draw.
+Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Browser access → Forget access** removes the credential locally. Only the host can revoke it on the server.
 
-For a phone, serve the contents of `web/` over HTTPS. Web Bluetooth requires a secure context. No build step or package installation is needed.
-
-For shared draws, serve the web files from the same dedicated HTTPS origin as the invitation and draw endpoints. In Chrome on Android, follow the invitation into the browser or paste the full link under **Have an invitation?** Check the server and choose **Accept invitation**. Tap **Draw from shared Kybos** to get a new point cloud.
-
-Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Forget access** removes the credential locally. Only the host can revoke it on the server. Keep third-party scripts and other applications off this origin.
+To host the client, serve `web/` at the root of a dedicated HTTPS origin alongside `POST /redeem`, `POST /access` and `POST /draw`. Keep third-party scripts and other applications off this origin. The web client strips an invitation fragment from the address bar before sending the secret in a request body. Returning browsers check their credential without requesting a draw. Opening the static files alone shows the invitation screen. Run `./scripts/check-web` for offline tests with simulated server responses.
 
 ### iPhone
 

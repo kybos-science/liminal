@@ -6,8 +6,8 @@ const invalid = 'Unexpected server response. No point was generated.'
 const wait = attempt => new Promise(resolve => setTimeout(resolve, 950 * 2 ** attempt + Math.random() * 350))
 
 export function invitation(link, origin) {
-  const prefix = origin + '/join#'
-  const code = link.trim().startsWith(prefix) ? link.trim().slice(prefix.length) : ''
+  const prefix = origin + '/#'
+  const code = link.startsWith(prefix) ? link.slice(prefix.length) : ''
   return origin.startsWith('https://') && valid(code) ? code : null
 }
 
@@ -67,6 +67,26 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
     catch { throw Error('Access was issued but could not be saved. Ask your host to revoke it and send a new invitation.') }
   }
 
+  // Returning browsers must prove access without consuming bytes or a new invitation.
+  async function open(link) {
+    const token = read()
+    if (valid(token)) {
+      const {status} = await post('/access', {
+        headers: {'Authorization': 'Bearer ' + token, 'X-Kybos': 'access'}
+      })
+      if (token !== read()) throw Error('Access changed in another tab. Reload the page.')
+      if (status === 200) return true
+      if (status !== 401) throw Error('Could not check access. Your access is saved. Reload to try again.')
+      forget()
+      if (!link) throw Error('Access was revoked. Ask your host for a new invitation.')
+    }
+    if (!link) return false
+    const code = invitation(link, origin)
+    if (!code) throw Error('This link is incomplete. Open the full invitation from your host.')
+    await accept(code)
+    return connected()
+  }
+
   async function draw() {
     const token = read()
     if (!valid(token)) throw Error('Accept an invitation first.')
@@ -93,5 +113,5 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
       }
     }
   }
-  return {connected, forget, accept, draw}
+  return {connected, forget, open, draw, changed: name => name === key}
 }
