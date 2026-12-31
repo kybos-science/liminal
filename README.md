@@ -58,7 +58,9 @@ Each draw produces 2,048 points. Each pair of little-endian 16-bit integers give
 
 **Attractor** picks the densest cell, **Void** the sparsest and **Power** the largest absolute departure from 16, favouring the denser cell on a tie. **Blind Spot** takes the first point. Clusters and gaps arise naturally by chance.
 
-**Walkable** checks up to five candidates against separate Apple Maps walking routes out and back. It budgets a 20% time margin and a five-minute stop. Route times are estimates. Check access and conditions before setting out.
+Choosing **Walkable** sets the time budget without requesting a destination. For a live walk, tap **Prepare to draw**, hold a thought in mind, then tap **Generate my walk**. Only after that fresh draw completes does Liminal search for a route. Replay uses a fixed recording.
+
+Liminal checks up to five candidates against separate Apple Maps walking routes out and back. It budgets a 20% time margin and a five-minute stop. Route times are estimates. Check access and conditions before setting out.
 
 [Privacy](https://kybos.science/liminal-privacy.html) · [Apache 2.0 license](LICENSE) · [Notices](NOTICE)
 

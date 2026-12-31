@@ -54,7 +54,6 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 
 struct Liminal: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var drawingLive = false
     @ViewState private var startedDraws = 0
     @ViewState private var completedDraws = 0
     @StateObject private var board = Board()
@@ -66,7 +65,6 @@ struct Liminal: View {
     @ViewState private var minutes = 45
     @ViewState private var walk: WalkPlan?
     @ViewState private var planning: String?
-    @ViewState private var pendingWalk = false
     private var radius: Double { walkable ? WalkPlanner.radius(minutes: minutes) : pointRadius }
     @ViewState private var route: MKRoute?
     @ViewState private var routeError: String?
@@ -152,34 +150,20 @@ struct Liminal: View {
             }
             origin.locate()
         }
-        .onChange(of: mode) { resetRoute() }
+        .onChange(of: mode) { resetRoute(); if walkable { board.clear() } }
         .onChange(of: pointRadius) { resetRoute() }
-        .onChange(of: minutes) { resetRoute() }
-        .onChange(of: walkable) { resetRoute() }
+        .onChange(of: minutes) { resetRoute(); board.clear() }
+        .onChange(of: walkable) { resetRoute(); board.clear() }
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.65), trigger: startedDraws)
         .sensoryFeedback(.success, trigger: completedDraws)
-        .onReceive(board.$progress) { progress in
-            guard drawingLive, progress == nil else { return }
-            drawingLive = false
-            if board.field != nil { completedDraws += 1 }
-            if case .intention = sheet { sheet = nil }
+        .onChange(of: origin.location) {
+            resetRoute()
+            if walkable { board.clear() }
         }
-        .onReceive(board.$field) { field in
-            guard pendingWalk, let field else { return }
-            pendingWalk = false
-            planWalk(field)
-        }
-        .onChange(of: origin.location) { resetRoute() }
         .onChange(of: source) {
-                resetRoute()
-                board.clear()
-                #if targetEnvironment(simulator)
-                if source == .replay, ProcessInfo.processInfo.arguments.contains("-demo") {
-                    pendingWalk = walkable
-                    board.start(.replay)
-                }
-                #endif
-            }
+            resetRoute()
+            board.clear()
+        }
         .onOpenURL { url in
             if ["liminal://join", "fieldwalk://join"].contains(url.absoluteString) {
                 sheet = .invite("")
@@ -425,12 +409,16 @@ struct Liminal: View {
     private func beginDraw() {
         guard hasCenter, !origin.locating, !board.busy else { return }
         resetRoute()
-        pendingWalk = walkable
-        if source != .replay {
-            drawingLive = true
-            startedDraws += 1
+        let wantsWalk = walkable
+        let live = source != .replay
+        if live { startedDraws += 1 }
+        // Only this request's successful completion may start a route search.
+        board.start(source) { field in
+            if live, case .intention = sheet { sheet = nil }
+            guard let field else { return }
+            if live { completedDraws += 1 }
+            if wantsWalk && walkable { planWalk(field) }
         }
-        board.start(source)
     }
 
     private var intention: some View {
@@ -451,7 +439,6 @@ struct Liminal: View {
                         Text(progress).monospacedDigit()
                     }.foregroundStyle(mint).padding(.vertical, 24)
                     Button("Cancel draw") {
-                        pendingWalk = false
                         board.stop()
                     }.foregroundStyle(.secondary)
                 } else {
@@ -469,7 +456,7 @@ struct Liminal: View {
                     Text("When the image feels clear, start the draw and hold it in mind.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     Button(action: beginDraw) {
-                        Label("Generate my point", systemImage: "location.north.fill")
+                        Label(walkable ? "Generate my walk" : "Generate my point", systemImage: walkable ? "figure.walk" : "location.north.fill")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                             .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
                     }.disabled(!hasCenter || origin.locating)
@@ -501,10 +488,10 @@ struct Liminal: View {
                 Section("Walkable") {
                     Text("Choose the time you have to get there and back. Your draw steers a search for nearby places. Apple Maps estimates each leg separately. We add 20% to walking time and reserve five minutes to look around.")
                     Text("Apple Maps receives coordinates for place searches and directions. Kybos receives no coordinates. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
-                    Text("Change the time or point type and search again with the same draw. The gold line goes out and the dashed mint line comes back. Keep your start fixed to navigate back.")
+                    Text("Choose Prepare to draw, hold your intention, then tap Generate my walk. Each live walk starts with a fresh draw. Replay uses a fixed recording. The gold line goes out and the dashed mint line comes back. Keep your start fixed to navigate back.")
                 }
                 Section("Your walk") {
-                    Text("Each draw places 2,048 points in 128 equal-area sectors. Switch modes to compare the same draw. Clusters occur naturally.")
+                    Text("Each draw places 2,048 points in 128 equal-area sectors. In Point, switch point types to compare the same draw. Clusters occur naturally.")
                     Text("The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
                     Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Shared becomes your default source on this iPhone.")
                     Text("Use the source menu to choose Bluetooth, Shared or the recorded demo. Rev B connects to the first Kybos nearby.")
@@ -514,7 +501,6 @@ struct Liminal: View {
         }
     }
     private func resetRoute() {
-        pendingWalk = false
         walk = nil
         planning = nil
         routing?.cancel()
@@ -565,25 +551,16 @@ struct Liminal: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         if planning == nil {
-            Button {
-                if let field = board.field, walk == nil {
-                    resetRoute()
-                    planWalk(field)
-                } else {
-                    prepareDraw()
-                }
-            } label: {
-                Label((walk == nil && board.field != nil) || source == .replay ? "Find a walk" : "Prepare to draw", systemImage: "figure.walk")
+            if source == .replay {
+                Text("Replay uses a recorded draw. Choose Shared or Bluetooth for a fresh walk.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Button(action: prepareDraw) {
+                Label(source == .replay ? "Replay recorded walk" : "Prepare to draw", systemImage: "figure.walk")
                     .font(.headline).frame(maxWidth: .infinity).frame(height: 50)
                     .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 16))
             }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)
-            if let field = board.field {
-                HStack {
-                    Text(field.source).foregroundStyle(.secondary)
-                    Spacer()
-                    if walk == nil { Button("Discard draw") { resetRoute(); board.clear() } }
-                }.font(.caption)
-            } else if source == .bluetooth {
+            if source == .bluetooth && walk == nil {
                 Text("Hold the Kybos button for 3 seconds to connect.").font(.footnote).foregroundStyle(.secondary)
             }
         }

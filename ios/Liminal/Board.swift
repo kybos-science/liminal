@@ -25,8 +25,11 @@ import Foundation
 
     func clear() { stop(); field = nil }
 
-    func start(_ source: Source) {
+    private var onFinish: ((Field?) -> Void)?
+
+    func start(_ source: Source, completion: @escaping (Field?) -> Void) {
         guard !busy else { return }
+        onFinish = completion
         field = nil
         error = nil
         progress = "Preparing…"
@@ -75,6 +78,9 @@ import Foundation
         after = nil
         error = message
         progress = nil
+        let finish = onFinish
+        onFinish = nil
+        finish?(message == nil ? field : nil)
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
