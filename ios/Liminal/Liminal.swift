@@ -53,6 +53,8 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 }
 
 struct Liminal: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var breathing = false
     @StateObject private var board = Board()
     @StateObject private var origin = Origin()
     @ViewState private var source = SharedKybos.configuredHost.isEmpty ? Source.replay : Source.shared
@@ -72,9 +74,9 @@ struct Liminal: View {
     @ViewState private var demo = false
     @ViewState private var showCloud = true
     private enum Sheet: Identifiable {
-        case guide, invite(String)
+        case guide, invite(String), intention
         var id: Int {
-            switch self { case .guide: 0; case .invite: 1 }
+            switch self { case .guide: 0; case .invite: 1; case .intention: 2 }
         }
     }
     @ViewState private var sheet: Sheet?
@@ -178,6 +180,11 @@ struct Liminal: View {
         .sheet(item: $sheet) { item in
             switch item {
             case .guide: guide
+            case .intention:
+                intention
+                    .presentationDetents([.fraction(0.82), .large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(ink)
             case .invite(let link):
                 InvitationView(link: link, currentHost: sharedHost) { host in
                     sharedHost = host
@@ -330,8 +337,8 @@ struct Liminal: View {
                 }.pickerStyle(.segmented)
             }
             }
-            if source == .shared, let sharedHost, board.field == nil {
-                Label(sharedHost, systemImage: "person.2.fill").font(.footnote).foregroundStyle(mint)
+            if source == .shared, sharedHost != nil, board.field == nil {
+                Label("Shared Kybos", systemImage: "person.2.fill").font(.footnote).foregroundStyle(mint)
             }
             if let error = board.error { Text(error).font(.subheadline).foregroundStyle(gold) }
             if hasCenter, let error = origin.error { Text(error).font(.footnote).foregroundStyle(gold) }
@@ -356,12 +363,11 @@ struct Liminal: View {
             }
             if !board.busy && !walkable && (source != .shared || sharedHost != nil) {
                 Button {
-                    resetRoute()
-                    board.start(source)
+                    prepareDraw()
                 } label: {
                     HStack {
                         Image(systemName: source == .replay ? "arrow.counterclockwise" : "location.north.fill")
-                        Text(source == .replay ? "Replay draw" : board.field == nil ? "Generate point" : "Generate another point")
+                        Text(source == .replay ? "Replay draw" : "Set an intention")
                         Spacer()
                         Image(systemName: "arrow.right")
                     }.font(.headline).padding(.horizontal, 20).frame(height: 52)
@@ -369,7 +375,7 @@ struct Liminal: View {
                 }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)
                 if board.field == nil {
                     Text(source == .bluetooth ? "Hold the Kybos button for 3 seconds to connect." :
-                            source == .replay ? "Recorded data · Same point cloud every time" : "Your location stays off the Kybos service.")
+                            source == .replay ? "Recorded data · Same point cloud every time" : "Your iPhone picks a destination near you. Kybos only supplies random numbers.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -379,7 +385,7 @@ struct Liminal: View {
     private func result(_ field: Field, _ spot: Spot, _ target: CLLocationCoordinate2D) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(pointName).foregroundStyle(gold)
+                Text(mode == .power ? "Power · " + pointName : pointName).foregroundStyle(gold).minimumScaleFactor(0.7)
                 Spacer()
                 Text("\(Int((spot.fraction * radius).rounded())) m · \(Int((spot.angle * 180 / .pi).rounded()) % 360)°")
                     .monospacedDigit()
@@ -400,6 +406,54 @@ struct Liminal: View {
         }
     }
 
+    private func prepareDraw() {
+        if source == .replay { beginDraw() }
+        else { sheet = .intention }
+    }
+
+    private func beginDraw() {
+        guard hasCenter, !origin.locating, !board.busy else { return }
+        sheet = nil
+        resetRoute()
+        pendingWalk = walkable
+        board.start(source)
+    }
+
+    private var intention: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                ZStack {
+                    Circle().stroke(mint.opacity(0.35), style: StrokeStyle(lineWidth: 2, dash: [1, 5]))
+                    Circle().stroke(mint.opacity(0.55)).padding(8)
+                        .scaleEffect(reduceMotion ? 1 : breathing ? 1.12 : 0.62)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 3.5).repeatForever(autoreverses: true), value: breathing)
+                    Circle().fill(gold).padding(25).shadow(color: gold.opacity(0.65), radius: 12)
+                }.frame(width: 76, height: 76).accessibilityHidden(true)
+                    .onAppear { breathing = true }
+                    .onDisappear { breathing = false }
+                Text("Hold a thought.").font(.system(.largeTitle, design: .rounded).bold())
+                Text("Take a breath. What would you like to notice on this walk?")
+                    .font(.title3).multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: 13) {
+                    Text("TRY HOLDING ONE IN MIND").font(.caption.monospaced().bold()).tracking(1).foregroundStyle(mint)
+                    Label("A splash of yellow", systemImage: "sun.max")
+                    Label("A place that feels quiet", systemImage: "leaf")
+                    Label("Something I’ve walked past a hundred times", systemImage: "eye")
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                Text("Your thought stays private. It can guide what you notice, but it won’t change the draw.")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button(action: beginDraw) {
+                    Label(walkable ? "Find a walk" : "Reveal my point", systemImage: walkable ? "figure.walk" : "location.north.fill")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
+                }
+                Button("Skip intention and draw", action: beginDraw).foregroundStyle(mint)
+                Button("Cancel") { sheet = nil }.foregroundStyle(.secondary)
+            }.padding(.horizontal, 22).padding(.vertical, 30)
+        }
+    }
+
     private var guide: some View {
         NavigationStack {
             List {
@@ -413,9 +467,13 @@ struct Liminal: View {
                         } icon: { Image(systemName: option.symbol).foregroundStyle(mint) }
                     }
                 }
+                Section("How Power chooses") {
+                    Text("Each area averages 16 points. Imagine the busiest has 25 and the quietest has 5. That’s 9 extra points versus 11 missing, so the Void wins. A tie goes to the Attractor.")
+                    Text("Walkable tries the most unusual areas first and looks for a route that fits your time.")
+                }
                 Section("Walkable") {
                     Text("Choose the time you have to get there and back. Your draw steers a search for nearby places. Apple Maps estimates each leg separately. We add 20% to walking time and reserve five minutes to look around.")
-                    Text("Directions and place searches share coordinates with Apple, never the Kybos service. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
+                    Text("Apple Maps receives coordinates for place searches and directions. Kybos receives no coordinates. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
                     Text("Change the time or point type and search again with the same draw. The gold line goes out and the dashed mint line comes back. Keep your start fixed to navigate back.")
                 }
                 Section("Your walk") {
@@ -475,21 +533,20 @@ struct Liminal: View {
             }.frame(minHeight: 52)
         } else {
             if let routeError { Text(routeError).foregroundStyle(gold).font(.subheadline) }
-            Text("Find a nearby place with time to walk back. Searches and routes share coordinates with Apple Maps.")
+            if mode == .power { Text(mode.hint).font(.footnote).foregroundStyle(.secondary) }
+            Text("Apple Maps uses your location to estimate the walk there and back.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         if planning == nil {
             Button {
-                let reuse = walk == nil
-                resetRoute()
-                if let field = board.field, reuse {
+                if let field = board.field, walk == nil {
+                    resetRoute()
                     planWalk(field)
                 } else {
-                    pendingWalk = true
-                    board.start(source)
+                    prepareDraw()
                 }
             } label: {
-                Label(walk == nil ? "Find a walk" : "Draw another walk", systemImage: "figure.walk")
+                Label((walk == nil && board.field != nil) || source == .replay ? "Find a walk" : "Set an intention", systemImage: "figure.walk")
                     .font(.headline).frame(maxWidth: .infinity).frame(height: 50)
                     .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 16))
             }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)

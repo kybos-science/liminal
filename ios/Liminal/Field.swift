@@ -62,9 +62,9 @@ enum Selection: String, CaseIterable {
 
     var hint: String {
         switch self {
-        case .dense: "The most crowded sector in the cloud."
-        case .sparse: "The emptiest sector in the cloud."
-        case .power: "Whichever deviates further from 16 points."
+        case .dense: "The area with the most points."
+        case .sparse: "The area with the fewest points."
+        case .power: "Power compares the densest cluster and the emptiest gap. Whichever is further from average wins."
         case .single: "One random point, without density ranking."
         }
     }

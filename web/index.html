@@ -55,7 +55,7 @@ button:disabled{opacity:.55}
 #gate #feedback{max-width:29ch;font-size:14px;min-height:3em}
 #forget{margin-top:8px;font-size:14px}
 #shared{width:100%;margin-top:10px}
-#shared,#preview{color:#08221f;background:var(--mint);border:none;box-shadow:0 6px 22px #53f5c114}
+#shared,#preview,#continueDraw{color:#08221f;background:var(--mint);border:none;box-shadow:0 6px 22px #53f5c114}
 #replay{color:var(--gold);border-color:#b08446}
 output{display:block;min-height:2.9em;font-size:15px;font-variant-numeric:tabular-nums;text-align:center;color:#c5e0d9}
 #heading{font-weight:750;font-size:30px;text-align:center;color:var(--gold);letter-spacing:-.03em}
@@ -66,6 +66,26 @@ summary{cursor:pointer;color:var(--mint)}
 #coords{font-size:14px;text-align:center}
 #maps{background:#0b2327;padding:12px;border-radius:20px;margin-top:12px}
 #mode{color:var(--gold)}
+#intention{width:min(380px,calc(100% - 32px));padding:30px 24px 12px;color:#edfff9;text-align:center;border:1px solid #427970;border-radius:28px;background:radial-gradient(ellipse at 50% 24%,#14504d,transparent 58%),#071f23;box-shadow:0 28px 80px #0008}
+#intention::backdrop{background:#010e11cf;backdrop-filter:blur(8px)}
+#intention h2{font-size:clamp(25px,7vw,33px);letter-spacing:-.045em;line-height:1.2;margin:8px 0}
+#intention p{max-width:32ch;margin:12px auto 18px;color:#c5e0d9;font-size:15px}
+#examples{list-style:none;padding:0;margin:18px auto;color:#ffdcac;font:italic 17px/1.45 Georgia,serif;text-wrap:balance}
+#examples li+li{margin-top:6px}
+#intention svg{display:block;width:min(34vw,136px);margin:0 auto 15px}
+#intention .breath{transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+  #intention[open] .breath{animation:breathe 7s ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:scale(.7);opacity:.45}50%{transform:scale(1);opacity:1}}
+}
+#continueDraw,#cancelDraw{width:100%}
+#cancelDraw{border:none;background:none;color:#b1d5cd;font-size:15px;margin-top:4px}
+@media(max-height:700px){
+  #intention{padding:18px 16px 6px}
+  #intention svg{width:72px;margin-bottom:8px}
+  #intention p,#examples{margin:8px auto}
+}
+@media(max-height:530px){#intention svg{display:none}}
 [hidden]{display:none}
 </style>
 <body>
@@ -91,6 +111,7 @@ summary{cursor:pointer;color:var(--mint)}
 <button id="install" hidden>Install Liminal</button>
 <div class="row"><select id="mode" aria-label="Selection"><option value="dense">Attractor</option><option value="sparse">Void</option><option value="power">Power</option><option value="single">Blind Spot</option></select>
 <select id="radius" aria-label="Radius"><option value="250">250 m radius</option><option selected value="500">500 m radius</option><option value="1000">1 km radius</option><option value="3000">3 km radius</option></select></div>
+<p id="powerHelp" hidden>Power compares the densest and emptiest areas. The one furthest from the average wins.</p>
 <div class="track"><span id="phase">READY</span><span>2,048 POINTS</span></div>
 <div class="scope"><canvas width="680" height="680" aria-label="Point cloud with north at top"></canvas></div>
 <div id="heading"></div>
@@ -103,20 +124,45 @@ summary{cursor:pointer;color:var(--mint)}
 <details id="manual"><summary>Enter a starting point manually</summary>
 <div class="row"><input aria-label="Latitude" id="lat" placeholder="Latitude" type="number" step="any" min="-90" max="90" autocomplete="off"><input aria-label="Longitude" id="lon" placeholder="Longitude" type="number" step="any" min="-180" max="180" autocomplete="off"></div></details>
 <p id="notice" role="status"></p>
+<p>Liminal uses your location on this device. It never sends your coordinates to Kybos.</p>
 <section id="maps" hidden>
 <p id="coords"></p>
-<p>Opening Google Maps shares the target with Google. Walking directions may also use your current location.</p>
+<p>Opening either link shares your destination with Google Maps. Maps may also use your current location for directions.</p>
 <div class="row"><button id="preview">Preview pin</button><button id="route">Walking route</button></div>
 </section>
 <p>Distances are straight lines. Check public access before walking. Skip unsafe or inaccessible targets.</p>
 <details><summary>How it works</summary>
-<p>Each draw uses 8,192 bytes from one source. Switch modes or change radius to reuse that draw. Across 128 equal areas, Attractor picks the highest count and Void the lowest. Power picks the count furthest from 16, favoring Attractor on ties. Extremes occur naturally. Blind Spot uses just the first sample.</p>
-<p>Your origin stays in this page. Replay always uses the same recorded sample. You can draw without sharing location or opening a map.</p>
+<p>Each draw maps 2,048 points across 128 equal areas. That’s an average of 16 points per area. Switch modes or change the radius to reuse the same draw.</p>
+<p><strong>Attractor</strong> picks the densest area. <strong>Void</strong> picks the emptiest. <strong>Power</strong> compares the two and picks the one furthest from the average. Attractor wins ties. <strong>Blind Spot</strong> uses the first point alone.</p>
+<p>Replay always uses the same recorded sample. You can draw without allowing location access or opening a map.</p>
 </details>
 <details><summary>Browser access</summary>
 <p>This browser remembers your access. Clearing site data or forgetting access means you’ll need another invitation.</p>
 <button id="forget">Forget access</button>
 </details>
+<dialog id="intention" aria-labelledby="thought" aria-describedby="pause examples private">
+<svg viewBox="0 0 128 128" fill="none" stroke="#87f3cd" aria-hidden="true">
+<circle cx="64" cy="64" r="60" stroke-dasharray="1 5.283" stroke-width="3" opacity=".55"/>
+<g class="breath">
+<circle cx="64" cy="64" r="46" opacity=".45"/>
+<circle cx="50" cy="64" r="32"/>
+<circle cx="78" cy="64" r="32"/>
+</g>
+<circle cx="64" cy="64" r="12" stroke="#ffbf65" opacity=".4"/>
+<circle cx="64" cy="64" r="5" fill="#ffbf65" stroke="none"/>
+</svg>
+<small>BEFORE THE DRAW</small>
+<h2 id="thought">Hold a thought.</h2>
+<p id="pause">If you like, picture something you’d enjoy noticing on your walk.</p>
+<ul id="examples">
+<li>A splash of yellow</li>
+<li>A place that feels quiet</li>
+<li>Something I’ve walked past a hundred times</li>
+</ul>
+<p id="private">You can skip this. Your thought stays private and won’t change the draw.</p>
+<button id="continueDraw" autofocus>Draw now</button>
+<button id="cancelDraw">Cancel</button>
+</dialog>
 </main>
 <script type="module">
 import {field,destination,bluetooth} from './core.mjs'
@@ -138,6 +184,7 @@ function phase(state,label){
   $('progress').removeAttribute('value')
 }
 function render(){
+  $('powerHelp').hidden=$('mode').value!=='power'
   targetCoords=null
   $('maps').hidden=true
   $('clear').hidden=!$('lat').value && !$('lon').value
@@ -196,6 +243,7 @@ function render(){
 let device,locationRequest=0,session=0
 const defaultMessage=$('feedback').textContent
 function gate(message=defaultMessage){
+  $('intention').close()
   ++locationRequest
   $('app').hidden=true
   $('gate').hidden=false
@@ -253,7 +301,18 @@ $('forget').onclick=()=>{
   device.forget()
   gate()
 }
-$('shared').onclick=()=>draw('shared')
+function beforeDraw(kind){
+  const dialog=$('intention')
+  // Keep the BLE picker in the trusted click, without awaiting a modal result.
+  $('continueDraw').onclick=()=>{
+    if(!dialog.open)return
+    dialog.close()
+    draw(kind)
+  }
+  dialog.showModal()
+}
+$('cancelDraw').onclick=()=>$('intention').close()
+$('shared').onclick=()=>beforeDraw('shared')
 window.addEventListener('storage',event=>{
   if(event.key===null||device?.changed(event.key))openAccess()
 })
@@ -303,7 +362,7 @@ $('clear').onclick=()=>{locationRequest++;$('lat').value=$('lon').value='';rende
 $('preview').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
 $('route').onclick=()=>{if(targetCoords) window.open('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+encodeURIComponent(targetCoords),'_blank','noopener,noreferrer')}
 $('replay').onclick=()=>draw('replay')
-$('ble').onclick=()=>draw('ble')
+$('ble').onclick=()=>beforeDraw('ble')
 for(const id of ['lat','lon','mode','radius'])$(id).oninput=()=>{
   if(id==='lat'||id==='lon')locationRequest++
   render()

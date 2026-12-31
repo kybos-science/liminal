@@ -45,7 +45,7 @@ struct InvitationView: View {
                     Section("Check the server") {
                         Label(invitation.host, systemImage: "server.rack")
                             .font(.headline).textSelection(.enabled)
-                        Text("This server supplies the random bytes. Your location stays out of the request. Access is saved on this iPhone until the host revokes it or you forget it.")
+                        Text("Kybos sends random numbers. Your iPhone uses your location to turn them into a destination. Access is saved on this iPhone until the host revokes it or you forget it.")
                         if currentHost != nil {
                             Text("Accepting replaces your existing access on this iPhone.")
                                 .foregroundStyle(.orange)
