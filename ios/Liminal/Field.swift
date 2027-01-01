@@ -3,13 +3,13 @@ import CoreLocation
 
 enum DrawError: String, LocalizedError {
     case gap = "Lost a Bluetooth frame. Please draw again."
-    case invalidStatus = "Incomplete or unreadable Rev B status. Reconnect and try again."
-    case wrongBoard = "Expected a Rev B board."
-    case warming = "Rev B isn’t ready. Wait a few seconds and try again."
+    case invalidStatus = "Incomplete or unreadable QREG-2000 status. Reconnect and try again."
+    case wrongBoard = "Expected a QREG-2000 board."
+    case warming = "QREG-2000 isn’t ready. Wait a few seconds and try again."
     case rawMode = "Raw capture is active. Stop it before drawing."
-    case health = "Rev B reports a current health alarm. Check the board."
+    case health = "QREG-2000 reports a current health alarm. Check the board."
     case failedDraw = "A health check failed during this draw. Draw discarded. Try again."
-    case stale = "Rev B health counters stalled or reset. Reconnect and try again."
+    case stale = "QREG-2000 health counters stalled or reset. Reconnect and try again."
     case incomplete = "Expected 8,192 bytes."
     var errorDescription: String? { rawValue }
 }

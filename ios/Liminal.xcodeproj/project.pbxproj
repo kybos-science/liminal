@@ -42,7 +42,7 @@ F0000000000000000000000E = { isa = XCBuildConfiguration; baseConfigurationRefere
         GENERATE_INFOPLIST_FILE = YES;
         INFOPLIST_FILE = Liminal/InviteInfo.plist;
         INFOPLIST_KEY_CFBundleDisplayName = Liminal;
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect to your Kybos Rev B to draw random points.";
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect to your Kybos QREG-2000 to draw random points.";
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Use your location as the center of the walking area.";
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -62,7 +62,7 @@ F0000000000000000000000F = { isa = XCBuildConfiguration; baseConfigurationRefere
         GENERATE_INFOPLIST_FILE = YES;
         INFOPLIST_FILE = Liminal/InviteInfo.plist;
         INFOPLIST_KEY_CFBundleDisplayName = Liminal;
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect to your Kybos Rev B to draw random points.";
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connect to your Kybos QREG-2000 to draw random points.";
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Use your location as the center of the walking area.";
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
         INFOPLIST_KEY_UILaunchScreen_Generation = YES;

@@ -12,8 +12,8 @@ quantum avalanche noise from two diodes. Replay uses a recorded draw.
 | Feature | iPhone | Web |
 | --- | --- | --- |
 | Replay a recorded draw | Yes | Yes |
-| Connect a QREG-2000 Rev B | Core Bluetooth | Web Bluetooth in Chrome on Android |
-| Use an invitation to a shared device | Yes | Same-origin HTTPS |
+| Connect a QREG-2000 | Core Bluetooth | Web Bluetooth in Chrome on Android |
+| Use Remote with an invitation | Yes | Same-origin HTTPS |
 | Explore a destination | MapKit | Google Maps link |
 | Plan a walk within a time budget | Walkable | — |
 
@@ -23,7 +23,7 @@ quantum avalanche noise from two diodes. Replay uses a recorded draw.
 
 Open your private invitation in a regular Chrome tab on Android. The web app redeems the link automatically and remembers this browser. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
 
-Choose **Use shared Kybos** or **Use Bluetooth** for nearby hardware. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. **Replay** opens the recorded sample directly. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Clear result** keeps your settings and starting location.
+Choose **Remote** for an invited connection or **QREG-2000** for nearby hardware over Bluetooth. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. **Replay** opens the recorded sample directly. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Clear result** keeps your settings and starting location.
 
 Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Browser access → Forget access** removes the credential locally. Only the host can revoke it on the server.
 
@@ -35,7 +35,7 @@ Open `ios/Liminal.xcodeproj` in Xcode, choose an iOS 17 or newer simulator and p
 
 For a physical phone, select your Apple development team and a unique bundle identifier in Signing & Capabilities. The official build uses `science.kybos.liminal`. Bluetooth and Replay work without a server.
 
-### Optional shared server
+### Optional Remote server
 
 Create `ios/Local.xcconfig` (ignored by Git) before building Debug or Release. Use a bare DNS hostname without a scheme, port or path.
 
@@ -45,12 +45,12 @@ KYBOS_HOST = shared.example.org
 CODE_SIGN_ENTITLEMENTS = Liminal/Liminal.entitlements
 ```
 
-Omit the second setting for pasted invitations only. CI can pass `KYBOS_HOST` directly to xcodebuild. An empty host disables shared requests. The configured hostname is visible in the built app.
+Omit the second setting for pasted invitations only. CI can pass `KYBOS_HOST` directly to xcodebuild. An empty host disables Remote requests. The configured hostname is visible in the built app.
 
 ## Live draws
 
-- **Nearby device** — Hold the QREG-2000 button for three seconds to advertise. Select Rev B on iPhone or choose the Kybos device in the browser's Bluetooth picker.
-- **Shared device** — On iPhone, open an invitation or paste it into the invitation screen. The app stores the device credential in Keychain. Access continues until revoked or the credential is lost. The client connects only to the configured host for shared draws and computes destinations locally. This repository contains the two clients only.
+- **QREG-2000** — Hold the QREG-2000 button for three seconds to advertise. Select QREG-2000 on iPhone or choose the Kybos device in the browser's Bluetooth picker.
+- **Remote** — On iPhone, open an invitation or paste it into the invitation screen. The app stores the device credential in Keychain. Access continues until revoked or the credential is lost. The client connects only to the configured host for Remote draws and computes destinations locally. This repository contains the two clients only.
 
 ### After a draw on iPhone
 

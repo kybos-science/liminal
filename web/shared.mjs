@@ -1,7 +1,7 @@
 // Invitations and credentials never select the server. Only the current HTTPS origin is trusted.
 const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const key = 'liminal.shared.v1'
-const busy = 'The shared Kybos is busy. Try again shortly.'
+const busy = 'Remote is busy. Try again shortly.'
 const invalid = 'Unexpected server response. No point was generated.'
 const wait = attempt => new Promise(resolve => setTimeout(resolve, 950 * 2 ** attempt + Math.random() * 350))
 
@@ -42,7 +42,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
       return {status: response.status, source: response.headers.get('X-Source'),
               bytes: response.status === 200 ? await body(response) : null}
     } catch {
-      throw Error('Could not read the shared server response. Check your connection.')
+      throw Error('Could not read the remote server response. Check your connection.')
     }
   }
 
@@ -58,7 +58,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
     })
     if ([400,401,403,404,409,410].includes(status)) throw Error('This link is invalid, expired or already used. Ask for a new invitation.')
     if (status === 429) throw Error(busy)
-    if (status !== 200) throw Error('The shared server is unavailable.')
+    if (status !== 200) throw Error('Remote is unavailable.')
     let token
     try { token = JSON.parse(new TextDecoder().decode(bytes)).token }
     catch { throw Error(invalid) }
@@ -108,7 +108,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
           await pause(attempt)
           break
         case 429: throw Error('Draw limit reached. Wait at least 10 seconds before trying again.')
-        case 503: throw Error('The shared Kybos is unavailable. Try again later.')
+        case 503: throw Error('Remote is unavailable. Try again later.')
         default: throw Error(invalid)
       }
     }

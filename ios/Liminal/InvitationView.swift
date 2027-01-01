@@ -18,7 +18,7 @@ struct InvitationView: View {
     private var invitation: Invitation? { try? Invitation(draft) }
 
     private var invitationError: String {
-        guard !SharedKybos.configuredHost.isEmpty else { return "Shared draws are disabled in this build." }
+        guard !SharedKybos.configuredHost.isEmpty else { return "Remote draws are disabled in this build." }
         do { _ = try Invitation(draft); return "" }
         catch { return error.localizedDescription }
     }
@@ -29,7 +29,7 @@ struct InvitationView: View {
                 if let currentHost {
                     Section("On this iPhone") {
                         Label(currentHost, systemImage: "checkmark.shield.fill")
-                        Button("Forget this Kybos", role: .destructive) { confirming = true }
+                        Button("Forget Remote access", role: .destructive) { confirming = true }
                     }
                 }
                 Section {
@@ -78,7 +78,7 @@ struct InvitationView: View {
             .interactiveDismissDisabled(saving)
             .navigationTitle("Invitation")
             .toolbar { Button("Close") { dismiss() }.disabled(saving) }
-            .confirmationDialog("Forget this Kybos?", isPresented: $confirming) {
+            .confirmationDialog("Forget Remote access?", isPresented: $confirming) {
                 Button("Forget on this iPhone", role: .destructive) {
                     do {
                         try MembershipStore.forget()

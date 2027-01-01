@@ -43,12 +43,12 @@ function validateStatus(value, previous) {
   const counter=n=>Number.isInteger(n) && n>=0 && n<=0xffffffff
   let s
   try { s=JSON.parse(new TextDecoder().decode(value)) }
-  catch { throw Error('Incomplete Rev B status. Reconnect and try again.') }
+  catch { throw Error('Incomplete QREG-2000 status. Reconnect and try again.') }
   if(!(s?.board==='revb' && s.ready===true && s.healthy===true && s.hv===true &&
        s.raw===false && s.stalled===false && counter(s.failed) && counter(s.blocks) && s.blocks>0))
-    throw Error('Rev B is warming up or failed a health check. Draw discarded.')
+    throw Error('QREG-2000 is warming up or failed a health check. Draw discarded.')
   if(previous && (s.failed!==previous.failed || s.blocks<=previous.blocks))
-    throw Error('Rev B reported a failure or no new health block. Draw discarded.')
+    throw Error('QREG-2000 reported a failure or no new health block. Draw discarded.')
   return s
 }
 
@@ -60,14 +60,14 @@ export async function bluetooth(progress=()=>{}) {
   })
   let timer, disconnected, data, onFrame
   const stop = new Promise((_,reject)=>{
-    disconnected=()=>reject(Error('Kybos disconnected. Draw discarded.'))
+    disconnected=()=>reject(Error('QREG-2000 disconnected. Draw discarded.'))
     device.addEventListener('gattserverdisconnected',disconnected)
     timer=setTimeout(()=>reject(Error('Bluetooth timed out. Check the board and retry.')),25000)
   })
   // Guard discovery and the status read as well as the stream.
   const wait=operation=>Promise.race([operation,stop])
   try {
-    progress('Connecting to Rev B…')
+    progress('Connecting to QREG-2000…')
     const server=await wait(device.gatt.connect())
     const service=await wait(server.getPrimaryService(uuid(1)))
     data=await wait(service.getCharacteristic(uuid(2)))

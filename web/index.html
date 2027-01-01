@@ -143,9 +143,9 @@ body[data-state=done] #install{display:none}
 <div class="row"><button id="preview" hidden>Preview pin</button><button id="clearResult">Clear result</button></div>
 </section>
 <div id="drawControls">
-<button id="shared">Use shared Kybos</button>
-<div class="row"><button id="ble">Use Bluetooth</button><button id="replay">Replay</button></div>
-<p id="help">Hold the board button for 3 seconds, then choose Kybos QREG when you draw.</p>
+<button id="shared">Remote</button>
+<div class="row"><button id="ble">QREG-2000</button><button id="replay">Replay</button></div>
+<p id="help">Hold the QREG-2000 button for 3 seconds, then choose Kybos QREG when you draw.</p>
 </div>
 <div id="originControls">
 <div class="row"><button id="gps">Use my location</button><button id="clear" hidden>Clear origin</button></div>
@@ -394,7 +394,7 @@ async function draw(kind){
       if(!response.ok)throw Error('Could not load the recorded sample.')
       source='Replay';bytes=await response.arrayBuffer()
     }else{
-      source=kind==='shared'?'Shared USB':'BLE'
+      source=kind==='shared'?'Remote':'QREG-2000'
       const request=kind==='shared'?device.draw():bluetooth(status)
       pulse(10)
       bytes=await request

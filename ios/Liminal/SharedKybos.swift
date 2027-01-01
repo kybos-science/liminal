@@ -5,15 +5,15 @@ enum SharedError: String, LocalizedError {
     case badLink = "Paste the complete HTTPS invitation link, including the part after #."
     case wrongHost = "This invitation belongs to another server. Check the link with your host."
     case inactive = "This invitation is invalid, expired or already used. Ask for a new one."
-    case missing = "No shared Kybos on this iPhone. Open Invitation in the source menu."
+    case missing = "Remote access isn’t set up on this iPhone. Open Invitation in the source menu."
     case revoked = "This iPhone no longer has access. Ask the host for a new invitation."
     case storage = "Couldn’t open this iPhone’s Keychain. Unlock the phone and try again."
     case notSaved = "Access was issued but couldn’t be saved. Ask your host to revoke it and send a new invitation."
-    case busy = "Kybos is busy with another draw. Try again shortly."
+    case busy = "Remote is busy with another draw. Try again shortly."
     case limit = "Draw limit reached. Wait at least 10 seconds before trying again."
-    case unavailable = "The shared Kybos is unavailable. Try again later."
-    case invalid = "Unexpected response from the shared Kybos. No draw was used."
-    case network = "Couldn’t reach the shared Kybos. Check the connection and try again."
+    case unavailable = "Remote is unavailable. Try again later."
+    case invalid = "Unexpected response from Remote. No draw was used."
+    case network = "Couldn’t reach Remote. Check the connection and try again."
     var errorDescription: String? { rawValue }
 }
 

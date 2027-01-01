@@ -378,14 +378,14 @@ struct Liminal: View {
             }
             }
             if source == .shared, sharedHost != nil, board.field == nil {
-                Label("Shared Kybos", systemImage: "person.2.fill").font(.footnote).foregroundStyle(mint)
+                Label("Remote", systemImage: "person.2.fill").font(.footnote).foregroundStyle(mint)
             }
             if let error = board.error { Text(error).font(.subheadline).foregroundStyle(gold) }
             if hasCenter, let error = origin.error { Text(error).font(.footnote).foregroundStyle(gold) }
             if source == .shared && sharedHost == nil {
                 Button("Accept an invitation") { sheet = .invite("") }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(mint).foregroundStyle(ink)
-                Text("Choose Replay in the Shared menu to try Liminal without an invitation.")
+                Text("Choose Replay in the source menu to try Liminal without an invitation.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if walkable, !board.busy {
                 walkControls
@@ -412,7 +412,7 @@ struct Liminal: View {
                         .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
                 }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)
                 if board.field == nil {
-                    Text(source == .bluetooth ? "Hold the Kybos button for 3 seconds to connect." :
+                    Text(source == .bluetooth ? "Hold the QREG-2000 button for 3 seconds to connect." :
                             source == .replay ? "Recorded data · Same point cloud every time" : "Your iPhone picks a destination near you. Kybos only supplies random numbers.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -566,8 +566,8 @@ struct Liminal: View {
                 Section("Your walk") {
                     Text("Each draw places 2,048 points in 128 equal-area sectors. In Point, tap the point type above the coordinates to compare the same draw. Clusters occur naturally.")
                     Text("Get walking directions opens Apple Maps. Swipe right from the left edge or tap Back to setup to clear the result and prepare a new draw. The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
-                    Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Shared becomes your default source on this iPhone.")
-                    Text("Use the source menu to choose Bluetooth, Shared or the recorded demo. Rev B connects to the first Kybos nearby.")
+                    Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Remote becomes your default source on this iPhone.")
+                    Text("Choose QREG-2000 for a nearby device over Bluetooth, Remote for an invited connection, or Replay for a recorded draw.")
                     Text("Skip unsafe or inaccessible places. Map coordinates are not checked for public access.")
                 }
             }.navigationTitle("Kybos Liminal").toolbar { Button("Done") { sheet = nil } }
@@ -629,7 +629,7 @@ struct Liminal: View {
         }
         if planning == nil {
             if source == .replay {
-                Text("Replay uses a recorded draw. Choose Shared or Bluetooth for a fresh walk.")
+                Text("Replay uses a recorded draw. Choose Remote or QREG-2000 for a fresh walk.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Button(action: prepareDraw) {
@@ -638,7 +638,7 @@ struct Liminal: View {
                     .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 16))
             }.disabled(!hasCenter || origin.locating).opacity(hasCenter && !origin.locating ? 1 : 0.45)
             if source == .bluetooth && walk == nil {
-                Text("Hold the Kybos button for 3 seconds to connect.").font(.footnote).foregroundStyle(.secondary)
+                Text("Hold the QREG-2000 button for 3 seconds to connect.").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }

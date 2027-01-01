@@ -47,17 +47,17 @@ import Foundation
                     guard let membership = try MembershipStore.read() else { throw SharedError.missing }
                     let data = try await SharedKybos.draw(membership)
                     guard !Task.isCancelled else { return }
-                    field = try Field(data, source: "Shared · " + membership.host)
+                    field = try Field(data, source: "Remote · " + membership.host)
                     stop()
                 } catch { if !Task.isCancelled { stop(error.localizedDescription) } }
             }
         case .bluetooth:
             batch = Batch()
-            progress = "Searching for Rev B…"
+            progress = "Searching for QREG-2000…"
             central = CBCentralManager(delegate: self, queue: .main)
             timeout = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                self?.stop("Timed out. Hold the board button for three seconds and try again.")
+                self?.stop("Timed out. Hold the QREG-2000 button for three seconds and try again.")
             }
         }
     }
@@ -112,7 +112,7 @@ import Foundation
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        if peripheral === board { stop("Rev B disconnected. Draw discarded.") }
+        if peripheral === board { stop("QREG-2000 disconnected. Draw discarded.") }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
@@ -130,7 +130,7 @@ import Foundation
               let stat = chars.first(where: { $0.uuid == statusID }) else { return stop("Missing DATA or STAT.") }
         status = stat
         stream = data
-        progress = "Checking Rev B before drawing…"
+        progress = "Checking QREG-2000 before drawing…"
         peripheral.readValue(for: stat)
     }
 
@@ -152,16 +152,16 @@ import Foundation
         do {
             if characteristic.uuid == statusID {
                 if let baseline {
-                    field = try Field(batch.validated(value, since: baseline), source: "Rev B · Bluetooth")
+                    field = try Field(batch.validated(value, since: baseline), source: "QREG-2000 · Bluetooth")
                     stop()
                 } else if let stream {
                     baseline = try Batch.Status.checked(value)
                     peripheral.setNotifyValue(true, for: stream)
-                } else { stop("Missing Rev B data stream.") }
+                } else { stop("Missing QREG-2000 data stream.") }
             } else if characteristic.uuid == dataID, let after, ProcessInfo.processInfo.systemUptime >= after {
                 if try batch.receive(value) {
                     self.after = nil
-                    progress = "Checking Rev B health…"
+                    progress = "Checking QREG-2000 health…"
                     peripheral.setNotifyValue(false, for: characteristic)
                 } else {
                     progress = "Drawing · \(batch.data.count * 100 / Batch.size)%"
@@ -176,5 +176,5 @@ import Foundation
 }
 
 enum Source: String, CaseIterable {
-    case bluetooth = "Rev B", shared = "Shared", replay = "Replay"
+    case bluetooth = "QREG-2000", shared = "Remote", replay = "Replay"
 }
