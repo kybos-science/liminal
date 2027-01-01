@@ -54,7 +54,7 @@ Omit the second setting for pasted invitations only. CI can pass `KYBOS_HOST` di
 
 ### After a draw on iPhone
 
-**Get walking directions** opens the destination in Apple Maps. **Back to start** routes to your original starting point. In Point mode, tap the point type to compare results from the same draw. **Clear** returns to setup with your previous settings. Clearing a walk also removes its return route.
+**Get walking directions** opens the destination in Apple Maps. Swipe right from the left edge or tap **Back to setup** to clear the result and return to draw setup. In Point mode, tap the point type to compare results from the same draw.
 
 ## How a point is chosen
 

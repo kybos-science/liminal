@@ -91,61 +91,26 @@ struct Liminal: View {
     }
     private var hasCenter: Bool { origin.location != nil || demo }
     private var hasResult: Bool { walkable ? walk != nil : board.field != nil }
-    @ViewState private var confirmClear = false
+    @ViewState private var setupCamera = MapCameraPosition.automatic
+    @ViewState private var awaitingDismissal = false
     private var spot: Spot? { board.field?.spot(mode) }
     private var target: CLLocationCoordinate2D? { spot?.destination(from: center, meters: radius) }
     private var pointName: String { board.field?.resolved(mode).rawValue ?? mode.rawValue }
 
     var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                ZStack {
-                    if hasCenter {
-                        map
-                    } else {
-                        RadialGradient(colors: [mint.opacity(0.13), ink], center: .center, startRadius: 0, endRadius: 205)
-                        VStack(spacing: 14) {
-                            Image(systemName: "location.viewfinder").font(.system(size: 48)).foregroundStyle(mint)
-                            if origin.locating {
-                                Text("Finding your location…")
-                            } else if let error = origin.error {
-                                Text(error).multilineTextAlignment(.center)
-                                Button("Explore Barcelona demo") { demo = true; resetRoute() }
-                                    .buttonStyle(.bordered)
-                            }
-                        }.padding()
-                    }
-                    VStack {
-                        header
-                        Spacer()
-                        mapTools
-                    }
+        NavigationStack {
+            screen(destination: false)
+                .navigationTitle("Liminal")
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(isPresented: Binding(
+                    get: { hasResult && !awaitingDismissal },
+                    set: { if !$0 && hasResult { clearResult() } }
+                )) {
+                    screen(destination: true)
+                        .navigationTitle(walkable ? "Your walk" : "Your point")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                ScrollView {
-                    Group {
-                        if let walk {
-                            walkResult(walk)
-                        } else if !walkable, let field = board.field, let spot, let target {
-                            result(field, spot, target)
-                        } else {
-                            controls
-                        }
-                    }.padding(.horizontal, 18).padding(.vertical, 14)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(geo.size.height * 0.54, hasResult ? (walkable ? 300 : 274) : 340))
-                .background(ink)
-                .overlay(alignment: .top) { Divider() }
-            }
-        }
-        .background(ink.ignoresSafeArea())
-        .confirmationDialog("Clear this walk?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear walk", role: .destructive) { clearResult() }
-            Button("Keep walk", role: .cancel) {}
-        } message: {
-            Text("This removes your route and the directions back to your start.")
         }
         .preferredColorScheme(.dark)
         .tint(mint)
@@ -187,7 +152,7 @@ struct Liminal: View {
                 sheet = .invite(url.absoluteString)
             }
         }
-        .sheet(item: $sheet) { item in
+        .sheet(item: $sheet, onDismiss: { awaitingDismissal = false }) { item in
             switch item {
             case .guide: guide
             case .intention:
@@ -207,6 +172,62 @@ struct Liminal: View {
         }
     }
 
+    private func screen(destination: Bool) -> some View {
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                ZStack {
+                    if hasCenter {
+                        map(destination)
+                    } else {
+                        RadialGradient(colors: [mint.opacity(0.13), ink], center: .center, startRadius: 0, endRadius: 205)
+                        VStack(spacing: 14) {
+                            Image(systemName: "location.viewfinder").font(.system(size: 48)).foregroundStyle(mint)
+                            if origin.locating {
+                                Text("Finding your location…")
+                            } else if let error = origin.error {
+                                Text(error).multilineTextAlignment(.center)
+                                Button("Explore Barcelona demo") { demo = true; resetRoute() }
+                                    .buttonStyle(.bordered)
+                            }
+                        }.padding()
+                    }
+                    VStack {
+                        if !destination { header }
+                        Spacer()
+                        mapTools(destination)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                ScrollView {
+                    Group {
+                        if destination, let walk {
+                            walkResult(walk)
+                        } else if destination, !walkable, let field = board.field, let spot, let target {
+                            result(field, spot, target)
+                        } else if !destination {
+                            controls
+                        }
+                    }.padding(.horizontal, 18).padding(.vertical, 14)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(geo.size.height * 0.54, destination ? (walkable ? 178 : 154) : 340))
+                .background(ink)
+                .overlay(alignment: .top) { Divider() }
+                if destination {
+                    Group {
+                        if let walk {
+                            navigationActions(walk.destination, name: walk.coordinates)
+                        } else if let target {
+                            navigationActions(target, name: String(format: "%.5f, %.5f", locale: Locale(identifier: "en_US_POSIX"), target.latitude, target.longitude))
+                        }
+                    }.padding(.horizontal, 18)
+                }
+            }
+        }
+        .background(ink.ignoresSafeArea())
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
@@ -217,7 +238,7 @@ struct Liminal: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer()
-            if !hasResult {
+            Group {
                 Menu {
                     Picker("Draw source", selection: $source) {
                         ForEach(Source.allCases, id: \.self) { Text($0.rawValue) }
@@ -242,21 +263,21 @@ struct Liminal: View {
         .background(LinearGradient(colors: [ink, ink.opacity(0)], startPoint: .top, endPoint: .bottom))
     }
 
-    private var mapTools: some View {
+    private func mapTools(_ destination: Bool) -> some View {
         HStack(spacing: 8) {
-            if hasCenter {
+            if hasCenter && !destination {
                 Text(origin.location == nil ? "Barcelona demo" : String(format: "%.4f°  %.4f°", center.latitude, center.longitude))
                     .font(.caption.monospaced().bold()).padding(.horizontal, 12).frame(height: 34)
                     .background(ink.opacity(0.92), in: Capsule())
             }
             Spacer()
-            if board.field != nil && walk == nil {
+            if destination && board.field != nil && walk == nil && route == nil {
                 Button { showCloud.toggle() } label: {
                     Image(systemName: "circle.grid.3x3.fill").foregroundStyle(showCloud ? mint : .white)
                         .frame(width: 44, height: 44).background(ink, in: Circle())
                 }.accessibilityLabel(showCloud ? "Hide point cloud" : "Show point cloud")
             }
-            if !hasResult {
+            if !destination {
             Button { origin.locate() } label: {
                 Group {
                     if origin.locating { ProgressView() } else { Image(systemName: "location.fill") }
@@ -266,8 +287,14 @@ struct Liminal: View {
         }.padding(14).padding(.bottom, 14)
     }
 
-    private var map: some View {
-        Map(position: $camera, interactionModes: [.zoom, .pan]) {
+    private func map(_ destination: Bool) -> some View {
+        let walk = destination ? self.walk : nil
+        let route = destination ? self.route : nil
+        return mapContent(destination, walk, route)
+    }
+
+    private func mapContent(_ destination: Bool, _ walk: WalkPlan?, _ route: MKRoute?) -> some View {
+        Map(position: destination ? $camera : $setupCamera, interactionModes: [.zoom, .pan]) {
             if walk == nil {
                 MapCircle(center: center, radius: radius)
                 .foregroundStyle(mint.opacity(0.07)).stroke(mint, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
@@ -281,15 +308,15 @@ struct Liminal: View {
                 MapPolyline(walk.outbound.polyline).stroke(gold, lineWidth: 6)
                 MapPolyline(walk.inbound.polyline).stroke(mint, style: StrokeStyle(lineWidth: 3, dash: [7, 5]))
                 Marker(walk.coordinates, systemImage: "figure.walk", coordinate: walk.destination).tint(gold)
-            } else if !walkable, let target {
+            } else if destination, !walkable, let target {
                 Marker(pointName, systemImage: mode.symbol, coordinate: target).tint(gold)
             }
             if let route { MapPolyline(route.polyline).stroke(gold, lineWidth: 5) }
         }
         .mapStyle(.standard(elevation: .flat, emphasis: .muted, pointsOfInterest: .excludingAll))
-        .onMapCameraChange(frequency: .continuous) { mapRect = $0.rect }
+        .onMapCameraChange(frequency: .continuous) { if destination { mapRect = $0.rect } }
         .overlay {
-            if walk == nil, showCloud, let field = board.field, let mapRect, route == nil {
+            if destination, walk == nil, showCloud, let field = board.field, let mapRect, route == nil {
                 cloud(field, rect: mapRect).allowsHitTesting(false)
             }
         }
@@ -395,17 +422,9 @@ struct Liminal: View {
 
     private func clearResult() {
         resetRoute()
+        mapRect = nil
         board.clear()
-    }
-
-    private var clearButton: some View {
-        Button {
-            if walk != nil { confirmClear = true } else { clearResult() }
-        } label: {
-            Label("Clear", systemImage: "xmark.circle")
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-        }.foregroundStyle(.secondary)
-            .accessibilityLabel(walk == nil ? "Clear point" : "Clear walk")
+        if !demo && origin.location != nil { origin.locate() }
     }
 
     private func navigationActions(_ pin: CLLocationCoordinate2D, name: String) -> some View {
@@ -415,16 +434,11 @@ struct Liminal: View {
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(ink).background(gold, in: RoundedRectangle(cornerRadius: 18))
             }
-            HStack {
-                if walk == nil && route == nil {
-                    Button(routing == nil ? "Preview route" : "Finding route…") { preview(pin) }
-                        .disabled(routing != nil)
-                }
-                Spacer()
-                Button { directions(to: center, name: "Liminal start") } label: {
-                    Label("Back to start", systemImage: "arrow.uturn.backward")
-                }
-            }.font(.subheadline.bold()).frame(minHeight: 44)
+            Button { withAnimation { clearResult() } } label: {
+                Label("Back to setup", systemImage: "chevron.left")
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }.accessibilityHint("Clear this result and return to draw settings.").font(.subheadline.bold())
         }
     }
 
@@ -443,7 +457,10 @@ struct Liminal: View {
                     }.font(.headline).frame(minHeight: 44)
                 }.accessibilityHint("Compare point types using this draw.")
                 Spacer()
-                clearButton
+                if route == nil {
+                    Button(routing == nil ? "Preview route" : "Finding route…") { preview(target) }
+                        .font(.subheadline).frame(minHeight: 44).disabled(routing != nil)
+                }
             }
             Text(coords).font(.title3.monospacedDigit().bold()).foregroundStyle(gold)
                 .textSelection(.enabled).lineLimit(1).minimumScaleFactor(0.75)
@@ -454,7 +471,6 @@ struct Liminal: View {
             }
             if let routeError { Text(routeError).font(.footnote).foregroundStyle(gold) }
             Text("Directions use Apple Maps. Stay on public paths.").font(.caption).foregroundStyle(.secondary)
-            navigationActions(target, name: coords)
         }
     }
 
@@ -468,7 +484,7 @@ struct Liminal: View {
         resetRoute()
         let wantsWalk = walkable
         let live = source != .replay
-        if live { startedDraws += 1 }
+        if live { awaitingDismissal = true; startedDraws += 1 }
         // Only this request's successful completion may start a route search.
         board.start(source) { field in
             if live, case .intention = sheet { sheet = nil }
@@ -549,7 +565,7 @@ struct Liminal: View {
                 }
                 Section("Your walk") {
                     Text("Each draw places 2,048 points in 128 equal-area sectors. In Point, tap the point type above the coordinates to compare the same draw. Clusters occur naturally.")
-                    Text("Get walking directions opens Apple Maps. Back to start routes you to your original position. Clear removes the result and keeps your settings. The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
+                    Text("Get walking directions opens Apple Maps. Swipe right from the left edge or tap Back to setup to clear the result and prepare a new draw. The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
                     Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Shared becomes your default source on this iPhone.")
                     Text("Use the source menu to choose Bluetooth, Shared or the recorded demo. Rev B connects to the first Kybos nearby.")
                     Text("Skip unsafe or inaccessible places. Map coordinates are not checked for public access.")
@@ -558,6 +574,7 @@ struct Liminal: View {
         }
     }
     private func resetRoute() {
+        setupCamera = .automatic
         walk = nil
         planning = nil
         routing?.cancel()
@@ -573,7 +590,6 @@ struct Liminal: View {
                     Label(mode.rawValue + " · Round trip", systemImage: mode.symbol)
                         .font(.subheadline.bold()).foregroundStyle(mint)
                     Spacer()
-                    clearButton
                 }
                 Text(walk.coordinates).font(.title3.monospacedDigit().bold()).foregroundStyle(gold)
                     .textSelection(.enabled).lineLimit(1).minimumScaleFactor(0.75)
@@ -594,7 +610,6 @@ struct Liminal: View {
                 }.font(.caption.bold())
                 Text("Includes a 5 min stop and 20% margin. The path may end short of the pin. Stay on public paths.")
                     .font(.caption).foregroundStyle(.secondary)
-                navigationActions(walk.destination, name: walk.coordinates)
             }
     }
 
@@ -604,7 +619,7 @@ struct Liminal: View {
                 ProgressView()
                 Text(planning).font(.subheadline)
                 Spacer()
-                Button("Cancel") { resetRoute() }
+                Button("Cancel") { resetRoute(); board.clear() }
             }.frame(minHeight: 52)
         } else {
             if let routeError { Text(routeError).foregroundStyle(gold).font(.subheadline) }
@@ -649,6 +664,7 @@ struct Liminal: View {
                 camera = .rect(MKMapRect(x: bounds.midX - side/2, y: bounds.midY - side/2, width: side, height: side))
             } catch {
                 guard !Task.isCancelled else { return }
+                board.clear()
                 routeError = error.localizedDescription
             }
             planning = nil
