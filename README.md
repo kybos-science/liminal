@@ -7,11 +7,10 @@
 Hold a thought in your mind. Let quantum noise choose a destination. Explore the strange coincidences that may lie between the two.
 
 Liminal maps 2,048 points from one QREG-2000 draw. The instrument uses
-quantum avalanche noise from two diodes. Replay uses a recorded draw.
+quantum avalanche noise from two diodes.
 
 | Feature | iPhone | Web |
 | --- | --- | --- |
-| Replay a recorded draw | Yes | Yes |
 | Connect a QREG-2000 | Core Bluetooth | Web Bluetooth in Chrome on Android |
 | Use Remote with an invitation | Yes | Same-origin HTTPS |
 | Explore a destination | MapKit | Google Maps link |
@@ -23,7 +22,7 @@ quantum avalanche noise from two diodes. Replay uses a recorded draw.
 
 Open your private invitation in a regular Chrome tab on Android. The web app redeems the link automatically and remembers this browser. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
 
-Choose **Remote** for an invited connection or **QREG-2000** for nearby hardware over Bluetooth. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. **Replay** opens the recorded sample directly. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Clear result** keeps your settings and starting location.
+Choose **Remote** for an invited connection or **QREG-2000** for nearby hardware over Bluetooth. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Back to setup** keeps your settings and refreshes GPS unless you entered coordinates manually.
 
 Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Browser access → Forget access** removes the credential locally. Only the host can revoke it on the server.
 
@@ -31,9 +30,9 @@ To host the client, serve `web/` at the root of a dedicated HTTPS origin alongsi
 
 ### iPhone
 
-Open `ios/Liminal.xcodeproj` in Xcode, choose an iOS 17 or newer simulator and press ⌘R. If you decline location access, choose **Explore Barcelona**. The default build starts in **Replay**.
+Open `ios/Liminal.xcodeproj` in Xcode, choose an iOS 17 or newer simulator and press ⌘R. If you decline location access, choose **Explore Barcelona**. For a recorded test draw, launch the Debug simulator with the `-demo` argument.
 
-For a physical phone, select your Apple development team and a unique bundle identifier in Signing & Capabilities. The official build uses `science.kybos.liminal`. Bluetooth and Replay work without a server.
+For a physical phone, select your Apple development team and a unique bundle identifier in Signing & Capabilities. The official build uses `science.kybos.liminal`. Bluetooth works without a server.
 
 ### Optional Remote server
 
@@ -62,7 +61,7 @@ Each draw produces 2,048 points. Each pair of little-endian 16-bit integers give
 
 **Attractor** picks the densest cell, **Void** the sparsest and **Power** the largest absolute departure from 16, favouring the denser cell on a tie. **Blind Spot** takes the first point. Clusters and gaps arise naturally by chance.
 
-Choosing **Walkable** sets the time budget without requesting a destination. For a live walk, tap **Prepare to draw**, hold a thought in mind, then tap **Generate my walk**. Only after that fresh draw completes does Liminal search for a route. Replay uses a fixed recording.
+Choosing **Walkable** sets the time budget without requesting a destination. For a live walk, tap **Prepare to draw**, hold a thought in mind, then tap **Generate my walk**. Only after that fresh draw completes does Liminal search for a route.
 
 Liminal checks up to five coordinates from the draw in rank order. It keeps the first one with walking routes out and back that fit the budget. Apple Maps estimates both legs. It does not choose a landmark or replace the pin. Routes can end up to 30 metres from the coordinates. It budgets a 20% time margin and a five-minute stop. Route times are estimates. Check access and conditions before setting out.
 

@@ -58,7 +58,7 @@ struct Liminal: View {
     @ViewState private var completedDraws = 0
     @StateObject private var board = Board()
     @StateObject private var origin = Origin()
-    @ViewState private var source = SharedKybos.configuredHost.isEmpty ? Source.replay : Source.shared
+    @ViewState private var source = SharedKybos.configuredHost.isEmpty ? Source.bluetooth : Source.shared
     @ViewState private var mode = Selection.dense
     @ViewState private var pointRadius = 500.0
     @ViewState private var walkable = false
@@ -117,7 +117,7 @@ struct Liminal: View {
         .task {
             guard !requested else { return }
             requested = true
-            #if targetEnvironment(simulator)
+            #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-demo") {
                 demo = true
                 walkable = ProcessInfo.processInfo.arguments.contains("-walk")
@@ -241,7 +241,7 @@ struct Liminal: View {
             Group {
                 Menu {
                     Picker("Draw source", selection: $source) {
-                        ForEach(Source.allCases, id: \.self) { Text($0.rawValue) }
+                        ForEach([Source.shared, Source.bluetooth], id: \.self) { Text($0.rawValue) }
                     }
                     Divider()
                     Button("Invitation…", systemImage: "envelope.open") { sheet = .invite("") }
@@ -385,7 +385,7 @@ struct Liminal: View {
             if source == .shared && sharedHost == nil {
                 Button("Accept an invitation") { sheet = .invite("") }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(mint).foregroundStyle(ink)
-                Text("Choose Replay in the source menu to try Liminal without an invitation.")
+                Text("Tap the link your host sent you, or paste it here. You only need it once.")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if walkable, !board.busy {
                 walkControls
@@ -561,13 +561,13 @@ struct Liminal: View {
                 Section("Walkable") {
                     Text("Choose the time you have to get there and back. Your draw picks coordinates. We try them in order until a round trip fits. Apple Maps estimates each leg separately. We add 20% to walking time and reserve five minutes to look around.")
                     Text("Apple Maps receives coordinates for walking directions. Kybos receives no coordinates. Estimates depend on pace and access. Check crossings, opening hours and the return route before leaving.")
-                    Text("Choose Prepare to draw, hold your intention, then tap Generate my walk. Each live walk starts with a fresh draw. Replay uses a fixed recording. The gold line goes out and the dashed mint line comes back. Keep your start fixed to navigate back.")
+                    Text("Choose Prepare to draw, hold your intention, then tap Generate my walk. Each live walk starts with a fresh draw. The gold line goes out and the dashed mint line comes back.")
                 }
                 Section("Your walk") {
                     Text("Each draw places 2,048 points in 128 equal-area sectors. In Point, tap the point type above the coordinates to compare the same draw. Clusters occur naturally.")
                     Text("Get walking directions opens Apple Maps. Swipe right from the left edge or tap Back to setup to clear the result and prepare a new draw. The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
                     Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Remote becomes your default source on this iPhone.")
-                    Text("Choose QREG-2000 for a nearby device over Bluetooth, Remote for an invited connection, or Replay for a recorded draw.")
+                    Text("Choose QREG-2000 for a nearby device over Bluetooth or Remote to use an invitation.")
                     Text("Skip unsafe or inaccessible places. Map coordinates are not checked for public access.")
                 }
             }.navigationTitle("Kybos Liminal").toolbar { Button("Done") { sheet = nil } }
