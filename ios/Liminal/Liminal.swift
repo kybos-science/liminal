@@ -554,6 +554,14 @@ struct Liminal: View {
     private var guide: some View {
         NavigationStack {
             List {
+                Section("Support") {
+                    if let contact = URL(string: "mailto:hello@kybos.science") {
+                        Link("hello@kybos.science", destination: contact)
+                    }
+                    if let site = URL(string: "https://kybos.science/#liminal") {
+                        Link("About Liminal", destination: site)
+                    }
+                }
                 Section("Privacy") {
                     Text("Your phone chooses the destination. Kybos only sends random bytes.").font(.headline)
                     Text("No tracking. Kybos uses quota counters to calculate anonymous daily Remote draw totals. Liminal never sends your location, destination or route to Kybos. Apple Maps processes map areas and route endpoints separately.")
