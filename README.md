@@ -12,7 +12,7 @@ quantum avalanche noise from two diodes.
 | Feature | iPhone | Web |
 | --- | --- | --- |
 | Connect a QREG-2000 | Core Bluetooth | Web Bluetooth in Chrome on Android |
-| Use Remote with an invitation | Yes | Same-origin HTTPS |
+| Use Remote with or without an invitation | Yes | Same-origin HTTPS |
 | Explore a destination | MapKit | Google Maps link |
 | Plan a walk within a time budget | Walkable | — |
 
@@ -20,13 +20,13 @@ quantum avalanche noise from two diodes.
 
 ### Web
 
-Open your private invitation in a regular Chrome tab on Android. The web app redeems the link automatically and remembers this browser. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
+Open Liminal in a regular Chrome tab on Android. If you have an invitation, open it in the same browser to upgrade access. You don’t need an account. If Chrome offers **Install Liminal**, you can add it to your home screen.
 
-Choose **Remote** for an invited connection or **QREG-2000** for nearby hardware over Bluetooth. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Back to setup** keeps your settings and refreshes GPS unless you entered coordinates manually.
+Choose **Remote** for a free or invited draw or **QREG-2000** for nearby hardware over Bluetooth. Picture something you’d like to encounter. Tap **Generate my point** to start a fresh draw and keep the image in mind as the circles breathe. Allow location access or enter coordinates manually. Try latitude 41.38, longitude 2.17 and a 500 m radius. Choose a mode before drawing. Once you have a point, **Get walking directions** opens Google Maps. **Back to setup** keeps your settings and refreshes GPS unless you entered coordinates manually.
 
 Access is saved in this browser’s local storage. Use a private device and avoid private browsing for persistent access. Clearing site data or choosing **Browser access → Forget access** removes the credential locally. Only the host can revoke it on the server.
 
-To host the client, serve `web/` at the root of a dedicated HTTPS origin alongside `POST /redeem`, `POST /access` and `POST /draw`. Keep third-party scripts and other applications off this origin. The web client strips an invitation fragment from the address bar before sending the secret in a request body. Returning browsers check their credential without requesting a draw. Opening the static files alone shows the invitation screen. Run `./scripts/check-web` for offline tests with simulated server responses.
+To host the client, serve `web/` at the root of a dedicated HTTPS origin alongside `POST /redeem`, `POST /access` and `POST /draw`. Keep third-party scripts and other applications off this origin. The web client strips an invitation fragment from the address bar before sending the secret in a request body. Returning browsers check their credential without requesting a draw. The [Liminal server](https://github.com/kybos-science/liminal-server) serves these files and manages access to a USB-connected QREG-2000. Run `./scripts/check-web` for offline tests with simulated server responses.
 
 ### iPhone
 
@@ -49,11 +49,13 @@ Omit the second setting for pasted invitations only. CI can pass `KYBOS_HOST` di
 ## Live draws
 
 - **QREG-2000** — Hold the QREG-2000 button for three seconds to advertise. Select QREG-2000 on iPhone or choose the Kybos device in the browser's Bluetooth picker.
-- **Remote** — On iPhone, open an invitation or paste it into the invitation screen. The app stores the device credential in Keychain. Access continues until revoked or the credential is lost. The client connects only to the configured host for Remote draws and computes destinations locally. This repository contains the two clients only.
+- **Remote** — Both clients offer two free draws per UTC day. The free quota uses a random token in Keychain or browser storage, replaced on the first guest draw each UTC day. Guest requests mark the bearer token with `X-Liminal-Guest: 1`. Each draw still uses all 8,192 bytes from the hardware. On iPhone, you can optionally open an invitation or paste it into the invitation screen. The app stores the device credential in Keychain. Friends & Family is lifetime access on the invited device until revoked or the credential is lost. After revocation, the next request can use the free allowance. The client connects only to the configured host for Remote draws and computes destinations locally. The host can set a cooldown and hourly limit for each invitation.
 
 ### After a draw on iPhone
 
 **Get walking directions** opens the destination in Apple Maps. Swipe right from the left edge or tap **Back to setup** to clear the result and return to draw setup. In Point mode, tap the point type to compare results from the same draw.
+
+Liminal does not track you. Kybos uses existing quota counters to calculate anonymous daily Remote draw totals. It never sends location, destinations or routes to Kybos. Apple Maps processes map areas and route endpoints on iPhone. The web app only sends a target to Google Maps when opening a preview or directions.
 
 ## How a point is chosen
 

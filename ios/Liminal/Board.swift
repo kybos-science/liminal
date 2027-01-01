@@ -41,11 +41,23 @@ import Foundation
                 stop()
             } catch { stop(error.localizedDescription) }
         case .shared:
-            progress = "Requesting a fresh draw…"
+            progress = "Waiting for a fresh draw…"
             job = Task {
                 do {
-                    guard let membership = try MembershipStore.read() else { throw SharedError.missing }
-                    let data = try await SharedKybos.draw(membership)
+                    try Task.checkCancellation()
+                    let invited = try MembershipStore.read()
+                    let membership = try invited ?? MembershipStore.guest()
+                    let data: Data
+                    do {
+                        data = try await SharedKybos.draw(membership, guest: invited == nil)
+                    } catch SharedError.revoked {
+                        // Never spend a free draw implicitly or erase a newer invitation.
+                        try Task.checkCancellation()
+                        if try MembershipStore.read()?.token == membership.token {
+                            try MembershipStore.forget()
+                        }
+                        throw SharedError.revoked
+                    }
                     guard !Task.isCancelled else { return }
                     field = try Field(data, source: "Remote · " + membership.host)
                     stop()

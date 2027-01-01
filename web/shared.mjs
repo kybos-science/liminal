@@ -1,6 +1,19 @@
 // Invitations and credentials never select the server. Only the current HTTPS origin is trusted.
 const valid = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const key = 'liminal.shared.v1'
+const guestKey = 'liminal.guest.v1'
+// A temporary daily quota token. All bytes for the point cloud come from USB.
+function guestToken(storage, now) {
+  const day = Math.floor(now / 86400000)
+  try {
+    const saved = JSON.parse(storage.getItem(guestKey) || 'null')
+    if (saved?.day === day && valid(saved.token)) return saved.token
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const token = Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+    storage.setItem(guestKey, JSON.stringify({day,token}))
+    return token
+  } catch { throw Error('Allow site storage to use free draws.') }
+}
 const busy = 'Remote is busy. Try again shortly.'
 const invalid = 'Unexpected server response. No point was generated.'
 const wait = attempt => new Promise(resolve => setTimeout(resolve, 950 * 2 ** attempt + Math.random() * 350))
@@ -28,7 +41,7 @@ async function body(response) {
   }
 }
 
-export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
+export function sharedDevice({storage, origin, send = fetch, pause = wait, now = Date.now}) {
   if (!origin.startsWith('https://')) throw Error('Sharing requires HTTPS.')
   const read = () => storage.getItem(key)
   const connected = () => valid(read())
@@ -37,7 +50,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
     try {
       const response = await send(origin + path, {
         method: 'POST', mode: 'same-origin', redirect: 'error', credentials: 'omit',
-        cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(35000), ...options
+        cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(path === '/draw' ? 55000 : 35000), ...options
       })
       return {status: response.status, source: response.headers.get('X-Source'),
               bytes: response.status === 200 ? await body(response) : null}
@@ -78,7 +91,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
       if (status === 200) return true
       if (status !== 401) throw Error('Could not check access. Your access is saved. Reload to try again.')
       forget()
-      if (!link) throw Error('Access was revoked. Ask your host for a new invitation.')
+      if (!link) throw Error('Invited access was revoked. Start a new draw to use your free allowance.')
     }
     if (!link) return false
     const code = invitation(link, origin)
@@ -88,26 +101,29 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait}) {
   }
 
   async function draw() {
-    const token = read()
-    if (!valid(token)) throw Error('Accept an invitation first.')
+    const original = read()
+    const guest = !valid(original)
     for (let attempt = 0; ; attempt++) {
-      if (token !== read()) throw Error('Access changed in another tab.')
-      const {status, source, bytes} = await post('/draw', {
-        headers: {'Authorization': 'Bearer ' + token, 'X-Kybos': 'draw'}
-      })
+      if (original !== read()) throw Error('Access changed in another tab.')
+      const token = guest ? guestToken(storage, now()) : original
+      const headers = {'Authorization': 'Bearer ' + token, 'X-Kybos': 'draw'}
+      if (guest) headers['X-Liminal-Guest'] = '1'
+      const {status, source, bytes} = await post('/draw', {headers})
       switch (status) {
         case 200:
           if (source !== 'USB' || bytes.length !== 8192) throw Error(invalid)
           return bytes.buffer
-        case 401: case 403:
+        case 403: throw Error('Remote is unavailable. Try again later.')
+        case 401:
+          if (guest) throw Error('Remote is unavailable. Try again later.')
           if (read() === token) forget()
-          throw Error('Access was revoked. Ask your host for a new invitation.')
+          throw Error('Invited access was revoked. Start a new draw to use your free allowance.')
         case 409:
           // Retry only when the server refused allocation before reading hardware.
           if (attempt === 3) throw Error(busy)
           await pause(attempt)
           break
-        case 429: throw Error('Draw limit reached. Wait at least 10 seconds before trying again.')
+        case 429: throw Error(guest ? 'You’ve used today’s 2 free draws. Try again after midnight UTC or connect a QREG-2000.' : 'Draw limit reached for this invitation. Try again later.')
         case 503: throw Error('Remote is unavailable. Try again later.')
         default: throw Error(invalid)
       }

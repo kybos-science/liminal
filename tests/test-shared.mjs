@@ -12,7 +12,7 @@ function fixture(...statuses) {
     getItem:key=>values.get(key),
     removeItem:key=>values.delete(key)
   }
-  const open=()=>sharedDevice({storage,origin,pause:async()=>{},send:async(url,options)=>{
+  const open=(now=Date.now)=>sharedDevice({storage,origin,now,pause:async()=>{},send:async(url,options)=>{
     calls.push({url,...options})
     const status=statuses.shift()
     if(status instanceof Response)return status
@@ -35,7 +35,6 @@ test('single-use redemption persists for a second visit, with no cookies or redi
   const {open,calls}=fixture(200,200)
   const client=open()
   assert.equal(client.connected(),false)
-  await assert.rejects(client.draw())
   await assert.rejects(client.open('bad'))
   assert.equal(calls.length,0)
   await client.open(link)
@@ -48,6 +47,7 @@ test('single-use redemption persists for a second visit, with no cookies or redi
   assert.equal(calls[1].url,origin+'/draw')
   assert.equal(calls[1].headers.Authorization,'Bearer '+token)
   assert.equal(calls[1].headers['X-Kybos'],'draw')
+  assert.equal(calls[1].headers['X-Liminal-Guest'],undefined)
   assert.equal(calls[1].body,undefined)
   for(const request of calls){
     assert.equal(request.method,'POST')
@@ -78,7 +78,7 @@ test('only retry busy responses and stop after four attempts',async()=>{
     await client.open(link)
     await assert.rejects(client.draw())
     assert.equal(calls.length,status===409?5:2)
-    assert.equal(client.connected(),![401,403].includes(status))
+    assert.equal(client.connected(),status!==401)
   }
   const {open}=fixture(200,409,200)
   const client=open()
@@ -95,7 +95,7 @@ test('reject the wrong source and incomplete or oversized batches',async()=>{
   }
 })
 
-test('no invitation or credential means no access and no network request',async()=>{
+test('opening without an invitation needs no network request',async()=>{
   const {open,calls}=fixture()
   assert.equal(await open().open(),false)
   assert.deepEqual(calls,[])
@@ -119,7 +119,7 @@ test('transient access failures do not remove a saved credential',async()=>{
   assert.equal(await open().open(),true)
 })
 
-test('revoked and expired links return to the invitation screen',async()=>{
+test('revoked credentials and expired links release invited access',async()=>{
   const {open,calls}=fixture(200,401,410)
   await open().open(link)
   await assert.rejects(open().open(),/revoked/)
@@ -134,4 +134,54 @@ test('a new invitation replaces revoked access on the same visit',async()=>{
   await open().open(link)
   assert.equal(await open().open(origin+'/#'+'ef'.repeat(32)),true)
   assert.deepEqual(calls.map(request=>request.url),[origin+'/redeem',origin+'/access',origin+'/redeem'])
+})
+
+test('free draws rotate at UTC midnight and remain separate from invitation credentials',async()=>{
+  const {open,calls}=fixture(200,409,200,429,200,200,200,200)
+  let now=0
+  const browser=()=>open(()=>now)
+  await browser().draw()
+  now=86399999
+  await browser().draw()
+  await assert.rejects(browser().draw(),/2 free draws.*midnight UTC/)
+  assert.equal(calls.length,4)
+  for(const {headers,url} of calls){
+    assert.equal(url,origin+'/draw')
+    assert.match(headers.Authorization,/^Bearer [a-f0-9]{64}$/)
+    assert.equal(headers.Authorization,calls[0].headers.Authorization)
+    assert.equal(headers['X-Liminal-Guest'],'1')
+    assert.equal(headers['X-Kybos'],'draw')
+  }
+  now=86400000
+  await browser().draw()
+  assert.notEqual(calls[4].headers.Authorization,calls[0].headers.Authorization)
+  await browser().open(link)
+  await browser().draw()
+  assert.equal(calls[5].headers['X-Liminal-Guest'],undefined)
+  assert.equal(calls[6].headers.Authorization,'Bearer '+token)
+  assert.equal(calls[6].headers['X-Liminal-Guest'],undefined)
+  browser().forget()
+  await browser().draw()
+  assert.equal(calls[7].headers.Authorization,calls[4].headers.Authorization)
+})
+
+test('guest draws require storage and only accept complete USB batches',async()=>{
+  const {open,calls,storage}=fixture(new Response(new Uint8Array(8192),{headers:{'X-Source':'Replay'}}))
+  await assert.rejects(open().draw(),/Unexpected/)
+  storage.removeItem('liminal.guest.v1')
+  storage.setItem=()=>{throw Error('disabled')}
+  await assert.rejects(open().draw(),/storage/)
+  assert.equal(calls.length,1)
+})
+
+test('revocation returns to free draws on the next explicit request only', async()=>{
+  const {open,calls}=fixture(200,401,200)
+  const client=open()
+  await client.open(link)
+  await assert.rejects(client.draw(),/revoked/)
+  assert.equal(calls.length,2)
+  assert.equal(client.connected(),false)
+  assert.equal((await client.draw()).byteLength,8192)
+  assert.equal(calls[2].headers['X-Liminal-Guest'],'1')
+  assert.notEqual(calls[2].headers.Authorization,'Bearer '+token)
 })

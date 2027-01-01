@@ -241,7 +241,8 @@ struct Liminal: View {
             Group {
                 Menu {
                     Picker("Draw source", selection: $source) {
-                        ForEach([Source.shared, Source.bluetooth], id: \.self) { Text($0.rawValue) }
+                        if !SharedKybos.configuredHost.isEmpty { Text(Source.shared.rawValue).tag(Source.shared) }
+                        Text(Source.bluetooth.rawValue).tag(Source.bluetooth)
                     }
                     Divider()
                     Button("Invitation…", systemImage: "envelope.open") { sheet = .invite("") }
@@ -377,17 +378,21 @@ struct Liminal: View {
                 }.pickerStyle(.segmented)
             }
             }
-            if source == .shared, sharedHost != nil, board.field == nil {
-                Label("Remote", systemImage: "person.2.fill").font(.footnote).foregroundStyle(mint)
+            if source == .shared, !board.busy, planning == nil {
+                if sharedHost != nil {
+                    Label("Friends & Family · Lifetime access", systemImage: "person.2.fill")
+                        .font(.footnote.weight(.medium)).foregroundStyle(mint)
+                } else {
+                    HStack {
+                        Text("2 free draws daily").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Accept an invitation") { sheet = .invite("") }
+                    }.font(.footnote.weight(.medium))
+                }
             }
             if let error = board.error { Text(error).font(.subheadline).foregroundStyle(gold) }
             if hasCenter, let error = origin.error { Text(error).font(.footnote).foregroundStyle(gold) }
-            if source == .shared && sharedHost == nil {
-                Button("Accept an invitation") { sheet = .invite("") }
-                    .buttonStyle(.borderedProminent).controlSize(.large).tint(mint).foregroundStyle(ink)
-                Text("Tap the link your host sent you, or paste it here. You only need it once.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else if walkable, !board.busy {
+            if walkable, !board.busy {
                 walkControls
             } else if let progress = board.progress {
                 HStack {
@@ -399,7 +404,7 @@ struct Liminal: View {
             } else {
                 Text(mode.hint).font(.subheadline).foregroundStyle(.secondary)
             }
-            if !board.busy && !walkable && (source != .shared || sharedHost != nil) {
+            if !board.busy && !walkable {
                 Button {
                     prepareDraw()
                 } label: {
@@ -488,7 +493,12 @@ struct Liminal: View {
         // Only this request's successful completion may start a route search.
         board.start(source) { field in
             if live, case .intention = sheet { sheet = nil }
-            guard let field else { return }
+            guard let field else {
+                if source == .shared {
+                    sharedHost = try? MembershipStore.read()?.host
+                }
+                return
+            }
             if live { completedDraws += 1 }
             if wantsWalk && walkable { planWalk(field) }
         }
@@ -544,6 +554,14 @@ struct Liminal: View {
     private var guide: some View {
         NavigationStack {
             List {
+                Section("Privacy") {
+                    Text("Your phone chooses the destination. Kybos only sends random bytes.").font(.headline)
+                    Text("No tracking. Kybos uses quota counters to calculate anonymous daily Remote draw totals. Liminal never sends your location, destination or route to Kybos. Apple Maps processes map areas and route endpoints separately.")
+                    Text("Free draws use a random code that changes daily. The server counts draws against its hash, without an account.")
+                    if let policy = URL(string: "https://kybos.science/liminal-privacy.html") {
+                        Link("Privacy policy", destination: policy)
+                    }
+                }
                 Section("Point types") {
                     ForEach(Selection.allCases, id: \.self) { option in
                         Label {
@@ -566,8 +584,8 @@ struct Liminal: View {
                 Section("Your walk") {
                     Text("Each draw places 2,048 points in 128 equal-area sectors. In Point, tap the point type above the coordinates to compare the same draw. Clusters occur naturally.")
                     Text("Get walking directions opens Apple Maps. Swipe right from the left edge or tap Back to setup to clear the result and prepare a new draw. The location arrow updates your start. The grid button hides or shows the cloud. The radius is straight-line distance.")
-                    Text("Open the source menu and choose Invitation to accept a friend’s link. After you accept, Remote becomes your default source on this iPhone.")
-                    Text("Choose QREG-2000 for a nearby device over Bluetooth or Remote to use an invitation.")
+                    Text("Open the source menu and choose Invitation to accept a friend’s link. Friends & Family gives this iPhone lifetime Remote access until revoked. Keep the saved credential to stay connected.")
+                    Text("Remote includes 2 free draws per day on this iPhone. The allowance resets at midnight UTC with a new random token stored in Keychain. QREG-2000 uses nearby hardware without spending a Remote draw.")
                     Text("Skip unsafe or inaccessible places. Map coordinates are not checked for public access.")
                 }
             }.navigationTitle("Kybos Liminal").toolbar { Button("Done") { sheet = nil } }

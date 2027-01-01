@@ -6,11 +6,12 @@ enum SharedError: String, LocalizedError {
     case wrongHost = "This invitation belongs to another server. Check the link with your host."
     case inactive = "This invitation is invalid, expired or already used. Ask for a new one."
     case missing = "Remote access isn’t set up on this iPhone. Open Invitation in the source menu."
-    case revoked = "This iPhone no longer has access. Ask the host for a new invitation."
+    case revoked = "Invited access was revoked. Start a new draw to use your free allowance."
     case storage = "Couldn’t open this iPhone’s Keychain. Unlock the phone and try again."
     case notSaved = "Access was issued but couldn’t be saved. Ask your host to revoke it and send a new invitation."
     case busy = "Remote is busy with another draw. Try again shortly."
-    case limit = "Draw limit reached. Wait at least 10 seconds before trying again."
+    case freeLimit = "You’ve used today’s 2 free draws. Try again after midnight UTC or connect a QREG-2000."
+    case limit = "Draw limit reached for this invitation. Try again later."
     case unavailable = "Remote is unavailable. Try again later."
     case invalid = "Unexpected response from Remote. No draw was used."
     case network = "Couldn’t reach Remote. Check the connection and try again."
@@ -73,7 +74,7 @@ enum SharedKybos {
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
-        config.timeoutIntervalForResource = 35
+        config.timeoutIntervalForResource = 55
         return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }()
 
@@ -81,7 +82,7 @@ enum SharedKybos {
         guard isHost(host), host == configuredHost else { throw SharedError.wrongHost }
         let path = invite == nil ? "draw" : "redeem"
         guard let url = URL(string: "https://\(host)/\(path)") else { throw SharedError.badLink }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: invite == nil ? 50 : 25)
         request.httpMethod = "POST"
         if let invite, isToken(invite), token == nil {
             request.httpBody = try JSONEncoder().encode(["invite": invite])
@@ -128,11 +129,18 @@ enum SharedKybos {
 
     // Only retry a rejection before allocation. A transport timeout could mean
     // that a full draw already ran, so leave a fresh attempt to the person.
-    static func draw(_ membership: Membership, transport: Transport = send,
+    static func draw(_ membership: Membership, guest: Bool = false, transport: Transport = send,
                      backoff: (Int) async throws -> Void = { attempt in
                          try await Task.sleep(for: .milliseconds((1 << attempt) * 950 + Int.random(in: 0...350)))
                      }) async throws -> Data {
-        let message = try request(membership.host, token: membership.token)
+        var message = try request(membership.host, token: membership.token)
+        if guest { message.setValue("1", forHTTPHeaderField: "X-Liminal-Guest") }
+        return try await performDraw(message, guest: guest, transport: transport, backoff: backoff)
+    }
+
+
+    private static func performDraw(_ message: URLRequest, guest: Bool, transport: Transport,
+                                    backoff: (Int) async throws -> Void) async throws -> Data {
         for attempt in 0...3 {
             try Task.checkCancellation()
             let (body, http) = try await transport(message)
@@ -141,11 +149,12 @@ enum SharedKybos {
                 guard http.value(forHTTPHeaderField: "X-Source") == "USB",
                       body.count == 8192 else { throw SharedError.invalid }
                 return body
-            case 401, 403: throw SharedError.revoked
+            case 401: throw guest ? SharedError.unavailable : SharedError.revoked
+            case 403: throw SharedError.unavailable
             case 409:
                 guard attempt < 3 else { throw SharedError.busy }
                 try await backoff(attempt)
-            case 429: throw SharedError.limit
+            case 429: throw guest ? SharedError.freeLimit : SharedError.limit
             case 503: throw SharedError.unavailable
             default: throw SharedError.invalid
             }
@@ -162,22 +171,59 @@ enum MembershipStore {
          kSecAttrSynchronizable as String: false]
     }
 
-    static func read() throws -> Membership? {
+    // This token only meters free requests. Never use it to generate points.
+    struct Guest: Codable {
+        let day: Int
+        let token: String
+
+        static func current(_ saved: Guest?, now: Date = Date()) throws -> Guest {
+            let day = Int(now.timeIntervalSince1970 / 86400)
+            if let saved, saved.day == day, SharedKybos.isToken(saved.token) { return saved }
+            var bytes = [UInt8](repeating: 0, count: 32)
+            guard SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess else { throw SharedError.storage }
+            return Guest(day: day, token: bytes.map { String(format: "%02x", $0) }.joined())
+        }
+    }
+
+    static func guest() throws -> Membership {
+        let host = SharedKybos.configuredHost
+        guard SharedKybos.isHost(host) else { throw SharedError.missing }
+        var guestQuery = query
+        guestQuery[kSecAttrAccount as String] = "guest." + host
+        let saved = try data(query: guestQuery).map { try JSONDecoder().decode(Guest.self, from: $0) }
+        let current = try Guest.current(saved)
+        if current.token != saved?.token {
+            do { try saveData(JSONEncoder().encode(current), query: guestQuery) }
+            catch { throw SharedError.storage }
+        }
+        return Membership(host: host, token: current.token)
+    }
+
+    private static func data(query: [String: Any]) throws -> Data? {
         var request = query
         request[kSecReturnData as String] = true
         var item: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &item)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = item as? Data,
-              let membership = try? JSONDecoder().decode(Membership.self, from: data),
+        guard status == errSecSuccess, let data = item as? Data else { throw SharedError.storage }
+        return data
+    }
+
+    static func read() throws -> Membership? {
+        guard let data = try data(query: query) else { return nil }
+        guard let membership = try? JSONDecoder().decode(Membership.self, from: data),
               SharedKybos.isHost(membership.host), SharedKybos.isToken(membership.token) else { throw SharedError.storage }
         return membership
     }
 
     static func save(_ membership: Membership) throws {
+        try saveData(JSONEncoder().encode(membership), query: query)
+    }
+
+    private static func saveData(_ data: Data, query: [String: Any]) throws {
         let attrs: [String: Any] = [
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecValueData as String: try JSONEncoder().encode(membership)
+            kSecValueData as String: data
         ]
         let entry = query.merging(attrs) { _, rhs in rhs }
         var status = SecItemAdd(entry as CFDictionary, nil)

@@ -116,8 +116,8 @@ body[data-state=done] #install{display:none}
 <small>KYBOS</small>
 <h1>Liminal</h1>
 <p>Explore the improbable.</p>
-<strong>INVITE ONLY</strong>
-<p role="status" id="feedback">Open a private invitation link in this browser to begin.</p>
+
+<p role="status" id="feedback">Preparing Liminal…</p>
 </section>
 <main id="app" hidden>
 <header><small>KYBOS / QREG-2000</small><span class="track">FIELD STUDY 01</span></header>
@@ -144,6 +144,7 @@ body[data-state=done] #install{display:none}
 </section>
 <div id="drawControls">
 <button id="shared">Remote</button>
+<p id="allowance">2 free draws daily · Resets at midnight UTC</p>
 <button id="ble">QREG-2000</button>
 <p id="help">Hold the QREG-2000 button for 3 seconds, then choose Kybos QREG when you draw.</p>
 </div>
@@ -153,7 +154,7 @@ body[data-state=done] #install{display:none}
 <div class="row"><input aria-label="Latitude" id="lat" placeholder="Latitude" type="number" step="any" min="-90" max="90" autocomplete="off"><input aria-label="Longitude" id="lon" placeholder="Longitude" type="number" step="any" min="-180" max="180" autocomplete="off"></div></details>
 <button id="setOrigin" hidden>Set starting point</button>
 <p id="notice" role="status"></p>
-<p>Liminal uses your location on this device. It never sends your coordinates to Kybos.</p>
+<p>No tracking. Kybos uses quota counters to calculate anonymous daily Remote draw totals. Liminal never sends your location, destination or route to Kybos. Google Maps receives the pin only when you open a preview or directions. <a style="color:inherit" href="https://kybos.science/liminal-privacy.html" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
 </div>
 <p>Distance is in a straight line. Check that the route is safe and open to the public.</p>
 <details class="setup"><summary>How it works</summary>
@@ -162,7 +163,7 @@ body[data-state=done] #install{display:none}
 <p>You can draw without allowing location access or opening a map.</p>
 </details>
 <details class="setup"><summary>Browser access</summary>
-<p>This browser remembers your access. Clearing site data or forgetting access means you’ll need another invitation.</p>
+<p id="accessInfo">This browser stores a random token for today’s free draws. A new token is created each UTC day. If you have an invitation, open it in this browser.</p>
 <button id="forget">Forget access</button>
 </details>
 <dialog id="intention" aria-labelledby="thought" aria-describedby="pause">
@@ -300,7 +301,15 @@ function clearResult(){
   phase('idle','READY')
   status('Draw 2,048 points to find a direction.')
 }
+function showAccess(){
+  const invited=device?.connected()
+  $('allowance').textContent=invited?'Friends & Family · Lifetime access':'2 free draws daily · Resets at midnight UTC'
+  $('forget').hidden=!invited
+  $('accessInfo').textContent=invited?'Friends & Family gives this browser lifetime access until revoked or the saved credential is lost. You can still use free draws if you forget access.':'This browser stores a random token for today’s free draws. A new token is created each UTC day. If you have an invitation, open it in this browser.'
+}
 function enter(){
+  showAccess()
+  $('shared').disabled=!device
   if(!$('app').hidden)return
   $('gate').hidden=true
   $('app').hidden=false
@@ -314,17 +323,17 @@ function enter(){
 async function openAccess(link){
   const current=++session
   try{
-    if(location.protocol!=='https:')return gate('Open your private HTTPS invitation to begin.')
+    if(location.protocol!=='https:')return gate('Open Liminal over HTTPS.')
     device??=sharedDevice({storage:localStorage,origin:location.origin})
-    if(!device.connected()&&!link)return gate()
     gate(link?'Opening your invitation…':'Checking access…')
-    const granted=await device.open(link)
+    await device.open(link)
     if(current!==session)return
-    if(granted)enter()
-    else gate()
+    enter()
   }catch(error){
     if(current!==session)return
-    gate(error.name==='SecurityError'?'Allow site storage and reopen your invitation.':error.message)
+    if(error.name==='SecurityError')device=null
+    enter()
+    status(device?error.message:'Allow site storage to use Remote.')
   }
 }
 $('install').hidden=!installPrompt
@@ -340,12 +349,12 @@ window.addEventListener('appinstalled',()=>{
   $('install').hidden=true
 })
 function lock(active){
-  for(const id of ['shared','ble','forget'])$(id).disabled=active
+  for(const id of ['shared','ble','forget'])$(id).disabled=active||(!device&&id!=='ble')
 }
 $('forget').onclick=()=>{
   if(!confirm('Forget access on this browser? You will need another invitation.'))return
   device.forget()
-  gate()
+  openAccess()
 }
 const dialog=$('intention')
 const promptFields=[$('stage'),$('thought'),$('pause')]
@@ -377,14 +386,14 @@ window.addEventListener('pagehide',()=>{++session;gate()})
 window.addEventListener('pageshow',event=>{if(event.persisted)openAccess(takeInvitation())})
 window.addEventListener('hashchange',()=>{
   const link=takeInvitation()
-  if(link&&$('app').hidden)openAccess(link)
+  if(link)openAccess(link)
 })
 function pulse(milliseconds){
   // Android may decline vibration in silent mode or while the page is hidden.
   try { navigator.vibrate?.(milliseconds) } catch {}
 }
 async function draw(kind){
-  if($('app').hidden||!device?.connected())return gate()
+  if($('app').hidden)return
   const current=session
   lock(true)
   phase('busy','DRAWING')
@@ -395,7 +404,6 @@ async function draw(kind){
     pulse(10)
     bytes=await request
     if(current!==session){bytes=null;return}
-    if(!device.connected())return gate()
     originReady=validOrigin()
     if(originReady)locationRequest++
     render()
@@ -405,7 +413,7 @@ async function draw(kind){
     pulse(18)
   }catch(e){
     if(current!==session)return
-    if(!device.connected())return gate(e.message)
+    showAccess()
     phase('idle','TRY AGAIN')
     bytes=null
     render()
@@ -413,7 +421,7 @@ async function draw(kind){
   }finally{lock(false)}
 }
 function locate(){
-  if($('app').hidden||!device?.connected())return
+  if($('app').hidden)return
   const token=++locationRequest
   $('notice').textContent='Locating…'
   navigator.geolocation.getCurrentPosition(({coords})=>{
