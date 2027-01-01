@@ -555,8 +555,8 @@ struct Liminal: View {
         NavigationStack {
             List {
                 Section("Support") {
-                    if let contact = URL(string: "mailto:hello@kybos.science") {
-                        Link("hello@kybos.science", destination: contact)
+                    if let contact = URL(string: "mailto:support@kybos.science") {
+                        Link("support@kybos.science", destination: contact)
                     }
                     if let site = URL(string: "https://kybos.science/#liminal") {
                         Link("About Liminal", destination: site)
