@@ -14,7 +14,13 @@ function guestToken(storage, now) {
     return token
   } catch { throw Error('Allow site storage to use free draws.') }
 }
-const busy = 'Remote is busy. Try again shortly.'
+function busyMessage(delay, invite = false) {
+  const seconds = Number(delay)
+  const wait = Number.isSafeInteger(seconds) && seconds > 0
+    ? 'in ' + seconds + (seconds === 1 ? ' second.' : ' seconds.')
+    : 'shortly.'
+  return 'Remote is busy. ' + (invite ? 'Reopen your invitation ' : 'Try again ') + wait
+}
 const invalid = 'Unexpected server response. No point was generated.'
 const wait = attempt => new Promise(resolve => setTimeout(resolve, 950 * 2 ** attempt + Math.random() * 350))
 
@@ -53,6 +59,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait, now =
         cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(path === '/draw' ? 55000 : 35000), ...options
       })
       return {status: response.status, source: response.headers.get('X-Source'),
+              quota: response.headers.get('X-Liminal-Quota') === '1', retryAfter: response.headers.get('Retry-After'),
               bytes: response.status === 200 ? await body(response) : null}
     } catch {
       throw Error('Could not read the remote server response. Check your connection.')
@@ -66,11 +73,11 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait, now =
       storage.setItem(key + '.check', '1')
       storage.removeItem(key + '.check')
     } catch { throw Error('Allow site storage before accepting an invitation.') }
-    const {status, bytes} = await post('/redeem', {
+    const {status, bytes, retryAfter} = await post('/redeem', {
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({invite: code})
     })
-    if ([400,401,403,404,409,410].includes(status)) throw Error('This link is invalid, expired or already used. Ask for a new invitation.')
-    if (status === 429) throw Error(busy)
+    if ([400,410].includes(status)) throw Error('This link is invalid, expired or already used. Ask for a new invitation.')
+    if (status === 409 || status === 429) throw Error(busyMessage(retryAfter, true))
     if (status !== 200) throw Error('Remote is unavailable.')
     let token
     try { token = JSON.parse(new TextDecoder().decode(bytes)).token }
@@ -84,11 +91,12 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait, now =
   async function open(link) {
     const token = read()
     if (valid(token)) {
-      const {status} = await post('/access', {
+      const {status, retryAfter} = await post('/access', {
         headers: {'Authorization': 'Bearer ' + token, 'X-Kybos': 'access'}
       })
       if (token !== read()) throw Error('Access changed in another tab. Reload the page.')
       if (status === 200) return true
+      if (status === 409 || status === 429) throw Error(busyMessage(retryAfter) + ' Your access is saved.')
       if (status !== 401) throw Error('Could not check access. Your access is saved. Reload to try again.')
       forget()
       if (!link) throw Error('Invited access was revoked. Start a new draw to use your free allowance.')
@@ -108,7 +116,7 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait, now =
       const token = guest ? guestToken(storage, now()) : original
       const headers = {'Authorization': 'Bearer ' + token, 'X-Kybos': 'draw'}
       if (guest) headers['X-Liminal-Guest'] = '1'
-      const {status, source, bytes} = await post('/draw', {headers})
+      const {status, source, bytes, quota, retryAfter} = await post('/draw', {headers})
       switch (status) {
         case 200:
           if (source !== 'USB' || bytes.length !== 8192) throw Error(invalid)
@@ -120,10 +128,12 @@ export function sharedDevice({storage, origin, send = fetch, pause = wait, now =
           throw Error('Invited access was revoked. Start a new draw to use your free allowance.')
         case 409:
           // Retry only when the server refused allocation before reading hardware.
-          if (attempt === 3) throw Error(busy)
+          if (retryAfter || attempt === 3) throw Error(busyMessage(retryAfter))
           await pause(attempt)
           break
-        case 429: throw Error(guest ? 'You’ve used today’s 2 free draws. Try again after midnight UTC or connect a QREG-2000.' : 'Draw limit reached for this invitation. Try again later.')
+        case 429:
+          if (!quota) throw Error(busyMessage(retryAfter))
+          throw Error(guest ? 'You’ve used today’s 2 free draws. Try again after midnight UTC or connect a QREG-2000.' : 'Draw limit reached for this invitation. Try again later.')
         case 503: throw Error('Remote is unavailable. Try again later.')
         default: throw Error(invalid)
       }

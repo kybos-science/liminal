@@ -9,7 +9,7 @@ enum SharedError: String, LocalizedError {
     case revoked = "Invited access was revoked. Start a new draw to use your free allowance."
     case storage = "Couldn’t open this iPhone’s Keychain. Unlock the phone and try again."
     case notSaved = "Access was issued but couldn’t be saved. Ask your host to revoke it and send a new invitation."
-    case busy = "Remote is busy with another draw. Try again shortly."
+    case busy = "Remote is busy. Try again shortly."
     case freeLimit = "You’ve used today’s 2 free draws. Try again after midnight UTC or connect a QREG-2000."
     case limit = "Draw limit reached for this invitation. Try again later."
     case unavailable = "Remote is unavailable. Try again later."
@@ -112,6 +112,19 @@ enum SharedKybos {
         catch { throw SharedError.network }
     }
 
+    private struct RetryLater: LocalizedError {
+        let seconds: Int
+        var errorDescription: String? {
+            "Remote is busy. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds")."
+        }
+    }
+
+    private static func busy(_ response: HTTPURLResponse) -> Error {
+        guard let value = response.value(forHTTPHeaderField: "Retry-After"),
+              let seconds = Int(value), seconds > 0 else { return SharedError.busy }
+        return RetryLater(seconds: seconds)
+    }
+
     static func redeem(_ invite: Invitation, transport: Transport = send) async throws -> Membership {
         let (body, http) = try await transport(request(invite.host, invite: invite.secret))
         switch http.statusCode {
@@ -121,8 +134,8 @@ enum SharedKybos {
                 throw SharedError.invalid
             }
             return Membership(host: invite.host, token: token)
-        case 400, 401, 403, 404, 409, 410: throw SharedError.inactive
-        case 429: throw SharedError.busy
+        case 400, 410: throw SharedError.inactive
+        case 409, 429: throw busy(http)
         default: throw SharedError.unavailable
         }
     }
@@ -152,9 +165,11 @@ enum SharedKybos {
             case 401: throw guest ? SharedError.unavailable : SharedError.revoked
             case 403: throw SharedError.unavailable
             case 409:
-                guard attempt < 3 else { throw SharedError.busy }
+                guard attempt < 3, http.value(forHTTPHeaderField: "Retry-After") == nil else { throw busy(http) }
                 try await backoff(attempt)
-            case 429: throw guest ? SharedError.freeLimit : SharedError.limit
+            case 429:
+                guard http.value(forHTTPHeaderField: "X-Liminal-Quota") == "1" else { throw busy(http) }
+                throw guest ? SharedError.freeLimit : SharedError.limit
             case 503: throw SharedError.unavailable
             default: throw SharedError.invalid
             }

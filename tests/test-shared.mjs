@@ -137,7 +137,7 @@ test('a new invitation replaces revoked access on the same visit',async()=>{
 })
 
 test('free draws rotate at UTC midnight and remain separate from invitation credentials',async()=>{
-  const {open,calls}=fixture(200,409,200,429,200,200,200,200)
+  const {open,calls}=fixture(200,409,200,new Response(null,{status:429,headers:{'X-Liminal-Quota':'1'}}),200,200,200,200)
   let now=0
   const browser=()=>open(()=>now)
   await browser().draw()
@@ -184,4 +184,20 @@ test('revocation returns to free draws on the next explicit request only', async
   assert.equal((await client.draw()).byteLength,8192)
   assert.equal(calls[2].headers['X-Liminal-Guest'],'1')
   assert.notEqual(calls[2].headers.Authorization,'Bearer '+token)
+})
+
+test('busy invites remain usable and temporary throttling never spends or revokes access',async()=>{
+  for (const status of [409,429]) {
+    const busy=()=>new Response(null,{status,headers:{'Retry-After':'10'}})
+    const {open,calls}=fixture(busy(),busy(),200,busy(),busy(),new Response(null,{status:429,headers:{'X-Liminal-Quota':'1'}}))
+    const client=open()
+    await assert.rejects(client.draw(),/busy.*10 seconds/)
+    await assert.rejects(client.open(link),/Reopen your invitation in 10 seconds/)
+    assert.equal(await client.open(link),true)
+    await assert.rejects(client.open(),/busy.*saved/)
+    await assert.rejects(client.draw(),/busy.*10 seconds/)
+    await assert.rejects(client.draw(),/limit reached for this invitation/)
+    assert.equal(client.connected(),true)
+    assert.equal(calls.length,6)
+  }
 })

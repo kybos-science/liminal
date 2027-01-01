@@ -31,6 +31,12 @@ import Foundation
             return (try JSONEncoder().encode(["token":token]),reply(req,200))
         }
         precondition(membership.token == token && membership.host == host)
+        for (code, expected) in [(409, SharedError.busy), (429, .busy), (410, .inactive), (403, .unavailable)] {
+            do {
+                _ = try await SharedKybos.redeem(invitation) { req in (Data(), reply(req,code)) }
+                fatalError("Unexpected redemption")
+            } catch let error as SharedError { precondition(error == expected) }
+        }
         var calls = 0
         let result = try await SharedKybos.draw(membership, transport: { req in
             calls += 1
@@ -42,7 +48,7 @@ import Foundation
             return (Data(repeating: 0, count:8192),reply(req,200))
         }, backoff: { _ in })
         precondition(result.count == 8192 && calls == 2)
-        for (code, expected) in [(401,SharedError.revoked),(403,.unavailable),(409,.busy),(429,.limit),(503,.unavailable),(302,.invalid),(200,.invalid)] {
+        for (code, expected) in [(401,SharedError.revoked),(403,.unavailable),(409,.busy),(429,.busy),(503,.unavailable),(302,.invalid),(200,.invalid)] {
             calls = 0
             do {
                 _ = try await SharedKybos.draw(membership, transport: { req in
@@ -67,10 +73,22 @@ import Foundation
             return (Data(repeating: 7, count: 8192), reply(req, 200))
         })
         precondition(guestData.count == 8192)
-        do {
-            _ = try await SharedKybos.draw(guest, guest: true, transport: { req in (Data(), reply(req, 429)) })
-            fatalError("Free allowance should be exhausted")
-        } catch SharedError.freeLimit { precondition(SharedError.freeLimit.rawValue.contains("2 free draws")) }
+        for isGuest in [true,false] {
+            for code in [409,429] {
+                do {
+                    _ = try await SharedKybos.draw(isGuest ? guest : membership, guest: isGuest, transport: { req in
+                        (Data(), HTTPURLResponse(url: req.url!, statusCode: code, httpVersion: nil, headerFields: ["Retry-After":"10"])!)
+                    }, backoff: { _ in fatalError("Should respect the server wait") })
+                    fatalError("Expected temporary rejection")
+                } catch { precondition(error.localizedDescription.contains("10 seconds")) }
+            }
+            do {
+                _ = try await SharedKybos.draw(isGuest ? guest : membership, guest: isGuest, transport: { req in
+                    (Data(), HTTPURLResponse(url: req.url!, statusCode: 429, httpVersion: nil, headerFields: ["X-Liminal-Quota":"1"])!)
+                })
+                fatalError("Expected quota exhaustion")
+            } catch let error as SharedError { precondition(error == (isGuest ? .freeLimit : .limit)) }
+        }
         print("Guest token rotation, request isolation and daily cap passed.")
         print("Invite validation, pinned origin, redemption, authenticated draws, quotas, revocation and retries passed.")
     }
